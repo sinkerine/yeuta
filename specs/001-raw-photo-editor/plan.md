@@ -30,7 +30,7 @@ The architecture is design.md with five corrections from [research.md](./researc
 
 **Performance Goals**: SC-001 to SC-005, SC-011, SC-013 to SC-015 and SC-017 to SC-019 in the spec
 
-**Constraints**: No cgo in `cmd/yeutad`, `cmd/yeuta-local` or `cmd/yeuta` (cgo isolated to `cmd/yeuta-worker`); one catalog writer process; no credentials; wasm is single-threaded with a 4 GB address space
+**Constraints**: no dependency on one GPU vendor ([research R20](./research.md#r20-gpu-support)); No cgo in `cmd/yeutad`, `cmd/yeuta-local` or `cmd/yeuta` (cgo isolated to `cmd/yeuta-worker`); one catalog writer process; no credentials; wasm is single-threaded with a 4 GB address space
 
 **Scale/Scope**: One owner, several clients, 100,000 photos, high-resolution RAW files, six phases
 
@@ -178,9 +178,10 @@ Approved by the owner on 2026-12-18. M0 adds this declaration to the root `AGENT
 | Risk | Response |
 |------|----------|
 | mygo is a beta and its API changes | Exact pin; only `ui/` and `cmd/yeuta/` import it; upgrade as separate work |
-| Viewport misses SC-003 on Firefox, Safari or integrated GPUs | S2 before Phase 2. A failed target goes to the owner with the fallbacks in R10 |
+| Viewport misses SC-003 on Firefox or Safari | S2 before Phase 2. A failed target goes to the owner with the fallbacks in R10 |
 | Waiting changes are lost, repeated or reordered | Change IDs recorded by the server in the same transaction, and tests that cut the connection at every step |
 | Laptop files deleted before the server has them | Shown as missing, never as deleted. "On server" appears only after the whole file was compared |
+| Viewport is slow or wrong on the AMD laptop, which no test covers | Standard Vulkan only, the same shader checked on a software Vulkan driver, a CPU fallback, and the owner's check on the laptop before accepting the MVP |
 | Grid gestures conflict | S1; otherwise handle reordering through the cell drag |
 | Go and shader engines drift apart | Comparison tests for every engine version on each change |
 | Moving or deletion loses data | Intent record, rename without overwriting, verified copy between filesystems, root confinement and interruption tests |

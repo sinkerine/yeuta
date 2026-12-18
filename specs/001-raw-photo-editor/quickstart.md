@@ -55,6 +55,10 @@ Run `yeutad` and `yeuta-local` with separate temporary folders, joined by a test
 6. Copy the folder to a watched server folder, pausing the copy midway. **Expect** no duplicate photos, all edits attached, "On server" only when complete, and the `location` filter listing what is left. Delete the laptop files. **Expect** the photos to open from the server.
 7. From another machine, connect to the laptop address, and ask the server to delete a laptop file. **Expect** both refused.
 
+### On the AMD laptop (owner, by hand)
+
+Not part of any test suite. Open a laptop photo, drag exposure and crop, and compare it with the same photo on an NVIDIA computer. **Expect** smooth movement, the same look, and the AMD GPU named in the app's details rather than the CPU.
+
 ## Phase 3: Organize and clean up
 
 1. Auto-stack bursts, change a cover, split and unstack. **Expect** ratings, edits and files unchanged.

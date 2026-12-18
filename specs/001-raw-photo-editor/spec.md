@@ -30,7 +30,7 @@ Each phase ends with a usable release on web, desktop and MCP. Phases 1 and 2 to
 | Phase | Stories (scenarios) | Requirements | Targets |
 |-------|---------------------|--------------|---------|
 | 1 | 1 (1-4), 3 (1, 4), 4 (1, 9), 6, 7 (1-3, 7-9) | FR-001 to 003, 005, 006, 012, 013, 015 to 019, 035, 036, 039 to 045, 048, 061, 062; file drop from FR-046 | SC-001, 002, 005, 012, 013, 015 |
-| 2 | 2, 3 (2, 3), 4 (2-5), 11 | FR-007 to 011, 014, 021, 037, 049 to 051, 060, 067 to 073 | SC-003, 004, 006, 008, 009, 014, 017 to 019 |
+| 2 | 2, 3 (2, 3), 4 (2-5), 11 | FR-007 to 011, 014, 021, 037, 049 to 051, 060, 067 to 074 | SC-003, 004, 006, 008, 009, 014, 017 to 019 |
 | 3 | 1 (5-7), 4 (6, 7, 10), 5, 7 (4-6, 10, 11) | FR-026, 032 to 034, 038, 046, 047, 053 to 055, 063 to 066 | SC-011 |
 | 4 | 8 | FR-022, 023, 052, 058 | SC-010 |
 | 5 | 9 | FR-024, 025, 031, 056, 057 | |
@@ -372,6 +372,8 @@ The photographer copies a shoot to a Linux laptop and culls, edits and exports i
 - **FR-072**: A desktop computer MUST offer agents running on it an MCP address with the same tools as the server. It MUST accept connections from that computer only, and no request to the server may read, change, move or delete files on it.
 - **FR-073**: Agents on a desktop computer MUST be able to see which photos are selected and open in the app, open a photo there, and show a set of photos.
 
+- **FR-074**: GPU features MUST work on AMD and NVIDIA GPUs alike and MUST NOT require one vendor's hardware, driver or libraries. The GPU is found when the program runs. Where no usable GPU is found, or GPU work fails, System MUST use the CPU and show that it does.
+
 **Background work**
 
 - **FR-021**: Long operations MUST run as jobs with progress, cancellation and failure reasons, without blocking browsing or editing.
@@ -449,6 +451,7 @@ Measured on the owner's server and workstation over a wired local network, unles
 - The server runs on the owner's own hardware and can read the RAW and exported files stored there. Files on a laptop are read only by that laptop.
 - Clients need a connection to the server. A desktop computer bridges slow connections and dropouts, but new searches wait while it is disconnected.
 - The external agent and its AI model are supplied by the owner. Yeuta neither runs nor pays for them.
+- The owner's laptop has one integrated AMD GPU and the other computers have NVIDIA GPUs. Targets are measured on NVIDIA only. AMD is supported by design and tried by the owner on the laptop.
 - Interactive editing needs a GPU on the client. Without one, editing works at reduced preview size and outside the SC-003 target.
 - Desktop targets Linux only. Web targets current Chrome, Firefox and Safari on desktop-size screens.
 - The owner will shoot the color target, lens and noise calibration frames for the reference set before Phases 4 and 6, and for any equipment added later.

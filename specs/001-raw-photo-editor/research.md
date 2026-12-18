@@ -79,7 +79,7 @@ Checked against source: mygo `803ebee` (28 commits after `v1.0.0-beta.14`), MCP 
 ## R10. Viewport
 
 - **Decision**: mygo `ui/shader`, as in design section 6. Confirmed: four image inputs per shader, reusable uniform values without per-frame maps, and CPU drawing when no GPU exists.
-- **Gate**: S2 must meet SC-003 on native Linux, Chromium and Firefox before Phase 2 starts. Safari and an integrated GPU are measured when the owner provides the devices.
+- **Gate**: S2 must meet SC-003 on native Linux, Chromium and Firefox before Phase 2 starts. All checks run on an NVIDIA computer. Safari is measured when the owner provides a device.
 - **Fallback**: a framework review. That is a human decision.
 
 ## R11. Image encoding
@@ -102,7 +102,7 @@ These choices need inputs that do not exist yet. Each has a default and is decid
 | 3 | 64-bit DCT perceptual hash of the preview; compare within time and camera buckets | Precision on a real burst set |
 | 4 | `dcamprof` dual-illuminant profile, Lensfun or ARW lens data, built-in looks made from parameters. Looks fitted to a camera maker's own styles are left out; the owner can add looks as files | Owner's calibration shots; SC-010 |
 | 5 | `libultrahdr`, `libavif`, `libjxl` in the worker | Round-trip tests. HDR viewport needs its own spike and is dropped from the phase if mygo has no path |
-| 6 | ONNX Runtime; SAM 2 and BiRefNet masks, NAFNet denoise, SigLIP with `pgvector` | License review of code and weights, then quality on real files |
+| 6 | ONNX Runtime with the CPU as the baseline and the GPU as an option (R20); SAM 2 and BiRefNet masks, NAFNet denoise, SigLIP with `pgvector` | License review of code and weights, then quality on real files |
 
 ## R14. Reference equipment
 
@@ -145,6 +145,15 @@ Measured on 2026-12-18 from the metadata of a real library.
 - **Decision**: the laptop sends each file's whole-file SHA-256 once computed. The server attaches a copy only when its own SHA-256 is equal.
 - **Detail**: some copy tools reserve the full size first, which gives a complete-looking size and a wrong quick key. A file with the same name and size as one held by another computer is therefore held back until it matches or has not changed for 10 minutes.
 
+## R20. GPU support
+
+- **Viewport**: mygo draws with Vulkan on Linux, using core features and `VK_KHR` or `VK_EXT` extensions, and takes the first GPU Vulkan lists. Nothing in it needs a particular vendor. `MYGO_GPU_DEVICE` chooses another GPU on a computer with several. Browsers use WebGL 2.
+- **Not proven yet**: the earlier spike ran on one NVIDIA GPU only. The owner decided on 2026-12-18 that test suites run on NVIDIA only. To catch vendor assumptions without AMD hardware, the shader comparison also runs on Mesa's software Vulkan driver, which shares part of its shader compiler with Mesa's AMD driver. Speed on the laptop's integrated AMD GPU stays unmeasured until the owner tries it.
+- **RAW decoding, exports, 1:1 tiles and HDR merging** run on the CPU everywhere, so their output does not depend on the GPU.
+- **AI (Phase 6)**: every model must run on the CPU. GPU acceleration is added through ONNX Runtime providers that are optional and loaded at run time. A provider is used only after a short known input gives the expected result on that computer; otherwise the CPU is used. Which providers to ship, vendor-neutral or one per vendor, is decided at the M6 entry gate **[unverified]**.
+- **Stable results**: GPU providers can differ slightly in their output. Masks and denoised data are stored as assets, so an existing edit looks the same on every computer.
+- **Packaging**: the packages contain no GPU driver and no required CUDA or ROCm library. They use the driver installed on the computer.
+
 ## Spikes (milestone M0)
 
 Throwaway code in scratch. Results are recorded here.
@@ -152,7 +161,7 @@ Throwaway code in scratch. Results are recorded here.
 | Spike | Question | Pass |
 |-------|----------|------|
 | S1 Grid | Do box selection, `Reorder` and cell `DragFrom` coexist? Does R5 work in browsers? | All gestures work on Linux desktop, Chromium and Firefox. Dropping 5 GB keeps wasm memory bounded |
-| S2 Viewport | Frame time and input-to-display time per platform; histogram at 256 px | SC-003 |
+| S2 Viewport | Frame time, input-to-display time and color difference from the Go engine on an NVIDIA computer; histogram at 256 px | SC-003 |
 | S3 Decode | Which of the reference camera's compression modes decode, and how fast? | Lossless L and uncompressed decode at full size; 2048 px proxy within 2 s |
 
 Phase 1 can start without S2 and S3.

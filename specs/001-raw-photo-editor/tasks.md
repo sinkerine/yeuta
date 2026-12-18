@@ -37,13 +37,13 @@
 
 T006 and T008 write to scratch only. Their findings, and any timing that T008 measures, are recorded when they join, with nothing else running. T007 measures timing, so it runs alone.
 
-- [ ] T001 Create `flake.nix` with a dev shell for Go 1.27, a C/C++ toolchain (for cgo shims in `yeuta-worker`), PostgreSQL 18, Chromium, Firefox, `exiftool`, `just` and the mygo Linux libraries (GTK 4, WebKitGTK)
+- [ ] T001 Create `flake.nix` with a dev shell for Go 1.27, a C/C++ toolchain (for cgo shims in `yeuta-worker`), PostgreSQL 18, Chromium, Firefox, `exiftool`, `just`, the Vulkan loader and the mygo Linux libraries (GTK 4, WebKitGTK). Use the computer's own GPU driver, and require no CUDA or ROCm (FR-074)
 - [ ] T002 Create `go.mod` with mygo pinned to the `803ebee` pseudo-version and the versions in plan.md, the directory layout from plan.md, and `.gitignore`
 - [ ] T003 Create the `yeuta-worker` skeleton: `cmd/yeuta-worker/main.go` and `internal/worker/`
 - [ ] T004 Create `justfile` with the commands in quickstart.md. `check` includes cgo-free builds for `cmd/yeutad` and `cmd/yeuta` (desktop and `js/wasm`), a cgo-free build for `cmd/yeuta-local`, a cgo build for `cmd/yeuta-worker`, and `tests/boundaries_test.go`, which fails if anything outside `ui/` and `cmd/yeuta/` imports mygo, if `develop/` performs I/O, or if `cmd/yeutad`, `cmd/yeuta-local` or `cmd/yeuta` imports `internal/worker`
 - [ ] T005 Create root `AGENTS.md` with scratch paths, checks and the approved `yeuta-fullstack` declaration copied exactly from plan.md
 - [ ] T006 [P] Spike S1 in scratch: box selection, `Reorder`, cell `DragFrom`, and the capture-phase web drop with 5 GB of files, on Linux desktop, Chromium and Firefox. Record results in `specs/001-raw-photo-editor/research.md`
-- [ ] T007 Spike S2 in scratch: shader frame time, input-to-display time and the 256 px histogram on native Linux, Chromium and Firefox. Record results in `specs/001-raw-photo-editor/research.md`
+- [ ] T007 Spike S2 in scratch: shader frame time, input-to-display time the 256 px histogram and the color difference from the Go engine on native Linux, Chromium and Firefox, on an NVIDIA computer. Record results in `specs/001-raw-photo-editor/research.md`
 - [ ] T008 [P] Spike S3 in scratch: decode real lossless L and uncompressed ARW files with LibRaw. Record support, timing and embedded preview sizes in `specs/001-raw-photo-editor/research.md`
 - [ ] T009 **Verifier**: Run `just check` from a clean checkout and confirm each spike record against its evidence
 - [ ] T010 **Owner**: Decide how to proceed on any spike that failed, before the milestone that depends on it
@@ -181,10 +181,10 @@ T039 is written first in its failing state, and T040 makes it pass, so the step 
 - [ ] T058 [P] [US2] Write tests in `develop/params_test.go` for every Phase 2 range and default in `contracts/edit-params.md`, unknown fields and merging, then implement `develop/params.go` (FR-007, FR-009)
 - [ ] T059 [P] [US2] Create reference images in `tests/render/reference/` and tests in `develop/engine_test.go`, then implement the pipeline for light controls and geometry in `develop/engine.go` and `develop/tone.go` (FR-007, FR-011, FR-037)
 - [ ] T060 [P] [US2] Write tests in `internal/app/proxy_test.go` for the proxy format at 512, 1024 and 2048 px, cache keys, cancellation and cache eviction, then implement `internal/app/proxy.go` (SC-004)
-- [ ] T061 [P] [US3] Write `tests/render/compare_test.go`, which compares the shader on native and browser GPUs with the Go engine, then implement `develop/shader.go` and `ui/develop/viewport.go` (S3.3, SC-006)
-- [ ] T062 [US2] Implement opening a photo in `ui/develop/view.go` (embedded preview, then 512, 1024 and 2048 px, editable from the first, stopping at the size needed and canceled when another photo is opened), disabled Develop with its reason, and reduced-size CPU rendering without a GPU, tested in `ui/develop/view_test.go` (E04, FR-008, FR-071)
+- [ ] T061 [P] [US3] Write `tests/render/compare_test.go`, which compares the shader on native and browser GPUs with the Go engine, also on Mesa's software Vulkan driver, and records the GPU and driver, then implement `develop/shader.go` and `ui/develop/viewport.go` (S3.3, SC-006, FR-074)
+- [ ] T062 [US2] Implement opening a photo in `ui/develop/view.go` (embedded preview, then 512, 1024 and 2048 px, editable from the first, stopping at the size needed and canceled when another photo is opened), disabled Develop with its reason, and reduced-size CPU rendering when there is no GPU or the GPU fails while in use, with the GPU or CPU in use named in the details, tested in `ui/develop/view_test.go` (E04, FR-008, FR-071, FR-074)
 - [ ] T063 Write benchmarks in `tests/bench/develop_test.go` for input-to-display time on desktop and browsers, and for opening uncached photos (SC-003, SC-004)
-- [ ] T064 **Verifier**: Run the M2.1 checks and measure SC-003 and SC-004 on desktop, Chromium and Firefox (SC-003, SC-004, SC-006)
+- [ ] T064 **Verifier**: Run the M2.1 checks and measure SC-003, SC-004 and SC-006 on desktop, Chromium and Firefox on an NVIDIA computer, and once with the GPU turned off (SC-003, SC-004, SC-006, FR-074)
 
 ## M2.2: Edit (Stories 2, 3, 4)
 
@@ -275,7 +275,7 @@ T092 uses a fake `yeuta-local`. The join runs it against the real one.
 - [ ] T095 [US11] Write the travel journey in `tests/e2e/travel_test.go`: import, cull, edit and export on the laptop with the connection cut at random, once through the desktop app and once through the local agent, then an SMB-style copy to the server and removal from the laptop (S11.1, S11.2, S11.3, S11.5, S11.6, S11.7, SC-019)
 - [ ] T096 **Verifier**: Run the travel journey through `agent-job` and the travel scenarios, repeat the Phase 1 and Phase 2 desktop scenarios through `yeuta-local`, and measure SC-005, SC-013 and SC-015 on the desktop again, and SC-017 and SC-018 (SC-005, SC-013, SC-015, SC-017, SC-018, SC-019, SC-007, SC-016)
 - [ ] T097 **Reviewer**: Review the complete Phase 2 diff
-- [ ] T098 **Owner**: Accept the MVP and record the reference hardware and measured targets in `specs/001-raw-photo-editor/research.md`
+- [ ] T098 **Owner**: Try editing on the AMD laptop with the steps in quickstart.md, accept the MVP, and record the reference hardware and measured targets in `specs/001-raw-photo-editor/research.md`
 
 ## M3.1: Stacks and Dragging (Stories 5, 6, 7)
 
@@ -418,7 +418,7 @@ T134 uses the worker protocol with a fake worker. The join runs it with the real
 `derived_assets`, the Phase 6 `EditParams` groups and one new `engine_version` for both land before step 3.
 
 - [ ] T143 [US10] **Owner**: Approve the models and their code and weight licenses, and provide the noise calibration frames
-- [ ] T144 [US10] Write tests in `internal/worker/infer_test.go` for model loading, cancellation and memory limits, then implement ONNX Runtime in `internal/worker/infer.go`
+- [ ] T144 [US10] Write tests in `internal/worker/infer_test.go` for model loading, cancellation, memory limits, running every model on the CPU, choosing a GPU provider only after its known-input check passes, and falling back to the CPU when a provider is missing, fails or runs out of memory. Implement ONNX Runtime in `internal/worker/infer.go` (FR-074)
 - [ ] T145 [P] [US10] Write tests in `internal/app/masks_test.go` and `develop/masks_test.go`, then implement subject, sky and person masks and local adjustments in `internal/app/masks.go`, `develop/masks.go` and the shader. Cover the `derived_assets` rules in data-model.md, reverting to an earlier mask, and old edits rendering as before under the new `engine_version` (S10.1, FR-011, FR-027)
 - [ ] T146 [P] [US10] Build the reference camera's noise profile in the private equipment directory. Write tests in `internal/app/denoise_test.go` on both sides of the camera's gain change, for the `denoise` group and its stored asset, reverting, copying to other photos, cameras without a profile, and old edits rendering as before under the new `engine_version`, then implement `internal/app/denoise.go` (S10.2, FR-011, FR-028)
 - [ ] T147 [P] [US10] Add `pgvector` and embeddings. Write tests in `internal/app/describe_test.go` for relevance order on a labeled set, and for indexing only the chosen photos and folders, then implement `internal/app/describe.go` and the `description` filter (S10.3, FR-029, FR-061)
@@ -605,6 +605,7 @@ Every acceptance scenario, requirement, success criterion and edge case, with th
 | FR-071 | T062, T087, T092 |
 | FR-072 | T085, T088, T093 |
 | FR-073 | T092, T093 |
+| FR-074 | T001, T061, T062, T064, T144 |
 
 ### Success criteria
 
