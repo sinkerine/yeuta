@@ -25,7 +25,7 @@ Each phase ends with a usable release on web, desktop and MCP. Phases 1 and 2 to
 | 3. Organize and clean up | Keep a large library tidy | Stacks, drag and drop inside the app, custom order, similar photos, moving files between folders, catalog removal, file deletion and trash |
 | 4. Color | Accurate, styled color | Camera calibration, lens correction, looks, color controls, tone curve |
 | 5. HDR and formats | HDR photos | Bracket detection, HDR merge, gain-map JPEG, AVIF, JPEG XL, HDR viewport |
-| 6. AI | Local and assisted edits | Masks, local adjustments, AI denoise, search by description |
+| 6. AI | Local and assisted edits | Masks, local adjustments, AI denoise with rules, search by description |
 
 | Phase | Stories (scenarios) | Requirements | Targets |
 |-------|---------------------|--------------|---------|
@@ -34,12 +34,12 @@ Each phase ends with a usable release on web, desktop and MCP. Phases 1 and 2 to
 | 3 | 1 (5-7), 4 (6, 7, 10), 5, 7 (4-6, 10, 11) | FR-026, 032 to 034, 038, 046, 047, 053 to 055, 063 to 066 | SC-011 |
 | 4 | 8 | FR-022, 023, 052, 058 | SC-010 |
 | 5 | 9 | FR-024, 025, 031, 056, 057 | |
-| 6 | 10 | FR-027 to 030 | |
+| 6 | 10 | FR-027 to 030, 075, 076 | |
 | Every phase | 4 (8) | FR-004, 020, 059 | SC-007, 016 |
 
 A requirement that mentions a feature from a later phase applies to that feature once it ships. For example, filtering by stacked photos arrives with stacks in Phase 3.
 
-**Out of scope**: testing or shipping profiles for equipment outside the reference set, sensors without a standard Bayer pattern, multi-user accounts and permissions, mobile apps, desktop apps for macOS or Windows, working for days without a connection, moving files between computers by Yeuta itself (they are copied over SMB), an agent or chat UI built into Yeuta, changing the contents of original files, cataloging camera JPEG or HEIF files, importing Lightroom catalogs.
+**Out of scope**: testing or shipping profiles for equipment outside the reference set, sensors without a standard Bayer pattern, multi-user accounts and permissions, mobile apps, desktop apps for macOS or Windows, working for days without a connection, moving files between computers by Yeuta itself (the owner copies them with ordinary file tools), an agent or chat UI built into Yeuta, changing the contents of original files, cataloging camera JPEG or HEIF files, importing Lightroom catalogs.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -200,7 +200,7 @@ Photos open with color measured for their camera and with corrections for the at
 2. **Given** a photo from an uncalibrated lens, **When** it is opened, **Then** it remains editable and the missing profile is shown.
 3. **Given** an existing edit, **When** a new calibration version is installed, **Then** the edit keeps its original calibration until the user upgrades it.
 4. **Given** an open photo, **When** the user changes vibrance, saturation, a color range or the tone curve, **Then** the image and histogram follow.
-5. **Given** an open photo, **When** the user picks a built-in look such as a Leica-style or Canon-style one, **Then** the photo shows it at once, its strength can be changed, and it can be removed without affecting other adjustments.
+5. **Given** an open photo, **When** the user picks a built-in look such as a Leica-style or Canon-style one, **Then** the photo shows it at once, its strength can be changed, and it can be removed without affecting other adjustments. Picking only the brand applies that brand's Standard look.
 
 ---
 
@@ -234,14 +234,16 @@ The photographer selects a subject, sky or person for local adjustments, denoise
 1. **Given** an open photo, **When** the user requests a subject mask, **Then** an editable mask appears and adjustments apply only inside it.
 2. **Given** a high-ISO photo, **When** denoise finishes, **Then** the result can be compared with and reverted to the original.
 3. **Given** an indexed folder, **When** the user or agent searches "red car at night", **Then** results are ordered by relevance.
+4. **Given** the default rules, **When** an unedited photo at or above the ISO limit is opened in Develop or exported, **Then** it is denoised without asking, the photo can be edited meanwhile, and the app shows that a rule did it. A photo below the limit is left alone.
+5. **Given** denoise rules, **When** the user or agent changes them, overrides them for one run, or turns denoise on or off for one photo, **Then** the most specific choice wins, and photos with saved edits keep their look.
 
 ### User Story 11 - Work from a laptop while traveling (Priority: P1)
 
-The photographer copies a shoot to a Linux laptop and culls, edits and exports it there, over a slow connection to the server. The files stay on the laptop, and the catalog stays on the server. At home they copy the files to the server over SMB, and everything done on the trip is already attached to them.
+The photographer copies a shoot to a Linux laptop and culls, edits and exports it there, over a slow connection to the server. The files stay on the laptop, and the catalog stays on the server. At home they copy the files to the server's folder, and everything done on the trip is already attached to them.
 
 **Why this priority**: Travel is occasional, but it decides where files live and where work runs, which is hard to change later.
 
-**Independent Test**: With the connection limited to 1 Mbit/s and cut several times, import, cull, edit and export a shoot on the laptop, once in the app and once with an agent. Then copy the folder to the server over SMB and confirm that every rating and edit is there.
+**Independent Test**: With the connection limited to 1 Mbit/s and cut several times, import, cull, edit and export a shoot on the laptop, once in the app and once with an agent. Then copy the folder to the server and confirm that every rating and edit is there.
 
 **Acceptance Scenarios**:
 
@@ -249,7 +251,7 @@ The photographer copies a shoot to a Linux laptop and culls, edits and exports i
 2. **Given** a photo whose file is on the laptop, **When** it is opened, viewed at 1:1 or exported there, **Then** all of that happens on the laptop at full quality, and no original or editing proxy crosses the network.
 3. **Given** a connection that is slow or drops, **When** the user rates or edits photos, **Then** each change shows at once, survives a restart, and reaches the server exactly once and in order when the connection allows. The app shows how many changes are waiting.
 4. **Given** a waiting edit and a newer edit of the same photo on the server, **When** the waiting edit is sent, **Then** it is reported as a conflict, and the user or agent chooses which to keep.
-5. **Given** files copied from the laptop to a watched server folder over SMB, **When** they are complete, **Then** the server attaches them to the existing photos with their ratings, edits, tags and collections, and shows that the photos are on the server.
+5. **Given** files copied from the laptop to a watched server folder, **When** they are complete, **Then** the server attaches them to the existing photos with their ratings, edits, tags and collections, and shows that the photos are on the server.
 6. **Given** a photo that is only on the server, **When** it is opened on the laptop, **Then** it can be edited from the first small version, sharpens in fixed steps, and stops loading when the user moves on. No mode or setting is needed.
 7. **Given** an agent running on the laptop, **When** it connects to the laptop's own MCP address, **Then** it has the same tools as on the server and works on the laptop's files without sending them to the server.
 8. **Given** photos selected or open in the desktop app, **When** the agent asks, **Then** it learns which they are, and it can open a photo or show a set of photos in the app.
@@ -282,7 +284,7 @@ The photographer copies a shoot to a Linux laptop and culls, edits and exports i
 - **Move interrupted, or the destination disk is full**: each file ends up complete in exactly one of the two folders, and the catalog matches.
 - **File cannot be moved** (missing, changed on disk, or in or to a read-only library folder): that photo stays where it is and is reported.
 - **Laptop files removed before the server has its copy**: the photo is marked missing and keeps its data. It is never treated as deleted.
-- **SMB copy pauses, or shows its full size before the data arrives**: the file is not attached or shown as a new photo until its content matches or it has stopped changing.
+- **Copy into a watched folder pauses or is interrupted**: the file is not cataloged or attached to a photo until its RAW data is complete. Until then it is listed as incomplete.
 - **Photo on the laptop, seen from the web app or another computer**: it can be browsed, rated and organized. Develop and export are unavailable, with the name of the computer that has the file.
 - **Laptop and server run different versions**: browsing continues, waiting changes are kept, and nothing is sent until the versions match.
 
@@ -382,7 +384,7 @@ The photographer copies a shoot to a Linux laptop and culls, edits and exports i
 
 - **FR-022**: System MUST apply the color profile of the photo's camera, when it has one, and correct distortion, vignetting and lateral chromatic aberration for calibrated lenses. Calibration for the reference set is kept in the owner's configuration.
 - **FR-023**: Users MUST be able to apply looks with adjustable strength.
-- **FR-058**: System MUST ship a set of built-in looks styled after well-known camera brands, and let the owner add more through configuration. No look is applied by default.
+- **FR-058**: System MUST ship a set of built-in looks styled after well-known camera brands, with a Standard look as the default of every brand, and let the owner add more through configuration. No look is applied by default.
 - **FR-052**: Users MUST be able to adjust vibrance, saturation, hue, saturation and luminance per color range, and a tone curve for all channels or each one.
 - **FR-024**: System MUST merge exposure brackets with alignment and deghosting into an editable photo.
 - **FR-056**: System MUST find likely exposure brackets in a chosen set of photos from capture time, exposure settings and, where available, the camera's bracketing metadata. Complete groups identified from camera metadata MUST be merged without confirmation by default, within the photos detection was run on. Detection MUST NOT run by itself, except on new photos in folders the user chose for it. No folder is chosen by default. Users and agents MUST be able to turn this off or extend it to all groups, and to review groups that were not merged. Automatic merging MUST NOT change the source files, ratings or edits, or merge the same group twice.
@@ -394,6 +396,8 @@ The photographer copies a shoot to a Linux laptop and culls, edits and exports i
 
 - **FR-027**: System MUST generate editable subject, sky and person masks for local adjustments.
 - **FR-028**: System MUST denoise RAW data using the noise profile of the photo's camera. A profile MUST be able to describe a change in the camera's gain behavior at given ISO values. Denoise is unavailable for cameras without a noise profile.
+- **FR-075**: System MUST decide by rules whether and how strongly to denoise a photo. By default it MUST denoise photos at or above a set ISO and leave others alone. Rules MUST run only for photos that are opened in Develop, exported or named in a denoise request, and MUST NOT change a photo whose edits are already saved.
+- **FR-076**: Users and agents MUST be able to change the rules, including different rules for a camera, folder or other filter, turn automatic denoise off, override the rules for one request, and choose on or off for single photos.
 - **FR-029**: System MUST support search by text description, within the photos or folders chosen for indexing.
 - **FR-030**: Photo content MUST NOT leave the server for AI processing by Yeuta. Images returned to an agent the owner connected are the exception.
 - **FR-031**: Desktop MUST show extended-range output on HDR displays where the platform supports it.

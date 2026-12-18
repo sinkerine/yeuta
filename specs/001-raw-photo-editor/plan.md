@@ -72,6 +72,7 @@ specs/001-raw-photo-editor/
 │   ├── edit-params.md       # Parameters and proxy format
 │   ├── bracket-detection.md
 │   ├── defaults.md          # Defaults for every feature
+│   ├── denoise.md           # AI denoise rules and overrides
 │   ├── looks.md             # Built-in looks
 │   ├── local-service.md     # yeuta-local, waiting changes, relinking
 │   ├── worker-protocol.md
@@ -125,7 +126,7 @@ Milestones run in order. Each ends with verification on frozen source. Steps and
 | **M2.1 Decode and render** | Worker, proxy, Go engine, shader viewport | SC-003, SC-004, SC-006 |
 | **M2.2 Edit** | Light, crop, histogram, history, conflicts, copying | SC-009, one history entry per drag |
 | **M2.3 Detail and export** | 1:1 tiles, sharpening, noise reduction, jobs, JPEG | SC-008, SC-014, interrupted exports |
-| **M2.4 Travel** | `yeuta-local`, laptop folders, waiting changes, relinking after SMB, laptop agent | SC-017, SC-018, SC-019. **MVP** |
+| **M2.4 Travel** | `yeuta-local`, laptop folders, waiting changes, recognizing files copied to the server, laptop agent | SC-017, SC-018, SC-019. **MVP** |
 | **M3.1 Stacks** | Stacks, auto-stack, drag and drop, custom order | SC-011 |
 | **M3.2 Clean up** | Moving files, removal, trash, restore, emptying, similar photos | Interruption at every step, SC-007 |
 | **M4 Color** | Profiles, lens correction, looks, color, curve | SC-010, old edits unchanged |

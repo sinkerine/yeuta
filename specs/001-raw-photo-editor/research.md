@@ -59,8 +59,8 @@ Checked against source: mygo `803ebee` (28 commits after `v1.0.0-beta.14`), MCP 
 
 ## R7. Watching folders
 
-- **Decision**: `fsnotify` plus a periodic rescan. A file is complete when its size and modification time are stable for 2 seconds and its TIFF structure and preview range parse.
-- **Rationale**: changes made by other computers over SMB or NFS reach the server's own filesystem normally, but folders the server itself mounts over a network do not deliver reliable inotify events, and queues overflow. A truncated file that stays stable is listed with an error and retried when it changes.
+- **Decision**: `fsnotify` plus a periodic rescan. A file is complete when its size and modification time are stable for 2 seconds, its TIFF structure parses, and the preview and RAW data it points to lie inside the file and do not end in an empty block.
+- **Rationale**: change notifications can be missed, so the rescan finds what they did not report. An incomplete file is listed as a problem, not as a photo, and is checked again when it changes.
 
 ## R8. Undo
 
@@ -131,7 +131,7 @@ Measured on 2026-12-18 from the metadata of a real library.
 
 - **Decision**: the server stays the only catalog. Each desktop computer runs `yeuta-local`, which owns its photo folders and keeps a SQLite buffer of cached rows and waiting changes.
 - **Rationale**: the owner travels with a limited but present connection. Metadata and edits are small; a 2048 px proxy is about 17 MB and an original 40 to 70 MB, so file work must happen where the file is.
-- **Alternatives**: a direct connection only (every action waits for the network and stops on a dropout); two-way sync between SQLite and PostgreSQL (two schemas and filter compilers, and merge rules for stacks, ordering, deletion and undo, for a need the owner does not have); an SMB mount from the laptop (reads whole originals over the slow connection).
+- **Alternatives**: a direct connection only (every action waits for the network and stops on a dropout); two-way sync between SQLite and PostgreSQL (two schemas and filter compilers, and merge rules for stacks, ordering, deletion and undo, for a need the owner does not have); opening the server's folder from the laptop as if it were local (reads whole originals over the slow connection).
 - **Left possible**: changes are commands with unique IDs, so fuller offline use could be added later.
 
 ## R18. No modes and no speed measurement
@@ -140,10 +140,10 @@ Measured on 2026-12-18 from the metadata of a real library.
 - **Rationale**: the owner wants predictable behavior without a setting. The steps look instant on a fast connection and stay usable on a slow one.
 - **Trade-off**: keeping a server-only photo open on a connection with a data cap can use about 22 MB.
 
-## R19. Recognizing files copied over SMB
+## R19. Recognizing files copied to the server
 
 - **Decision**: the laptop sends each file's whole-file SHA-256 once computed. The server attaches a copy only when its own SHA-256 is equal.
-- **Detail**: some copy tools reserve the full size first, which gives a complete-looking size and a wrong quick key. A file with the same name and size as one held by another computer is therefore held back until it matches or has not changed for 10 minutes.
+- **No network file code**: the server's folders are local paths to the server, and the laptop reaches them through its own network mount. That share only marks the boundary between the two computers. Yeuta sees a normal file copy, and the completeness check in R7 is enough.
 
 ## R20. GPU support
 

@@ -59,6 +59,10 @@ PostgreSQL 18. IDs are `bigint` identities. Desktop computers reserve blocks of 
 
 Files are stored in `data_dir`, not the cache, because hand-edited masks cannot be rebuilt. Back it up with the database.
 
+### denoise_rules (Phase 6)
+
+One row: `version`, `automatic`, `rules` (ordered), shared by all clients. Each change raises `version`. Format: [contracts/denoise.md](./contracts/denoise.md).
+
 ### bracket_settings (Phase 5)
 
 One row of saved defaults, shared by all clients. Fields and ranges: [contracts/bracket-detection.md](./contracts/bracket-detection.md).

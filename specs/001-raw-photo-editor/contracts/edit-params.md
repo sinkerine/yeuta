@@ -23,8 +23,8 @@ Versioned JSON, defined in `develop/` and shared by server, desktop and web. Unk
 | `color` | `vibrance`, `saturation` | -100 to 100 | 0 | 4 |
 | | `ranges`: hue, saturation, luminance for 8 colors | -100 to 100 | 0 | 4 |
 | `curve` | `rgb`, `red`, `green`, `blue`: 2 to 16 points | 0 to 1, x increasing | Identity | 4 |
-| `look` | `id`, `strength` | 0 to 100 | None, 100 | 4 |
-| `denoise` | `asset_id`, with the `strength`, `detail` and `color_noise` it was made with | `derived_assets` of this photo | None | 6 |
+| `look` | `id` (or a `group`, stored as the `id` of its Standard look), `strength` | 0 to 100 | None, 100 | 4 |
+| `denoise` | `mode`, `asset_id`, `strength`, `detail`, `color_noise`, `decided_by` ([denoise.md](./denoise.md)) | `mode`: `auto`, `on`, `off` | `auto` for photos without saved edits; `off` for edits from before Phase 6 | 6 |
 | `masks` | List of `asset_id`, `feather`, `invert` and local `tone`, `white_balance`, `color` | `derived_assets` of this photo; at most 4 in the viewport | None | 6 |
 
 - Rotation and flip are applied on top of the photo's EXIF orientation.

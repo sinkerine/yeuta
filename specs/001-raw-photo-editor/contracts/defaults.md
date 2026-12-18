@@ -63,20 +63,4 @@ These are starting points chosen by judgment, not measurement. Each phase checks
 
 ## AI denoise (Phase 6)
 
-Runs only when requested.
-
-| Setting | Range | Default |
-|---------|-------|---------|
-| `strength` | 0 to 100 | By ISO, below |
-| `detail`: how much fine texture is kept | 0 to 100 | 50 |
-| `color_noise` | 0 to 100 | 100 |
-
-| ISO | Default strength |
-|-----|------------------|
-| Below 800 | 20 |
-| 800 to 1599 | 30 |
-| 1600 to 6399 | 45 |
-| 6400 to 25599 | 60 |
-| 25600 and above | 75 |
-
-Applying it sets the ordinary `noise_luminance` and `noise_color` to 0, so noise is not reduced twice. Both changes form one history entry and revert together.
+Rules, strengths and overrides are in [denoise.md](./denoise.md). By default, photos at ISO 3200 and above are denoised when they are opened in Develop or exported.

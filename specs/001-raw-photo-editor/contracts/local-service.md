@@ -53,15 +53,15 @@ Local agent ─┘       │
 - Finished steps are cached, with the least recently used removed first. The speed of the connection is never measured.
 - Previews for agents are 1024 px by default for photos on this computer. For photos only on the server, the default is the largest step already loaded, at least 512 px. An agent can ask for a size in both cases, and the result states its resolution.
 
-## Copying to the server over SMB
+## Copying to the server
+
+Yeuta has no code for SMB or any other network share. It sees only ordinary files in its own folders.
 
 1. The user copies a folder from the laptop into a watched server folder, with any file manager.
 2. `yeutad` compares each file with the fingerprints it has. An equal `content_hash` adds the file to the existing photo, which then shows "On server". Nothing else about the photo changes.
-3. A file with the same name, size and capture time as one on another computer is held back until it matches or has not changed for 10 minutes, so an unfinished copy does not become a new photo.
+3. An unfinished copy is listed as incomplete and is not cataloged, by the same check that applies to every watched folder.
 4. If the laptop file is gone before its `content_hash` was sent, a file with the same `quick_key` is offered as a match for confirmation.
 5. The user deletes the laptop files. `yeuta-local` reports them gone, and the photo is used from the server. If the server has no copy yet, the photo is missing, not deleted.
-
-The server reads the capture time from the start of the file. If it cannot be read yet, name and size decide.
 
 The app shows "Only on this laptop", "On both" or "On server" for each photo, and a summary for each laptop folder, such as "480 of 500 on the server". It recommends copying, waiting until the summary is complete, and then deleting. The `location` filter lists the photos that are still missing on the server.
 

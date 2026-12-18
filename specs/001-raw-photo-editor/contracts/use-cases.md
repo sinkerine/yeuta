@@ -50,7 +50,9 @@ Each row is one use case in `internal/app`. UI (through HTTP) and agents (throug
 | 5 | `update_bracket_settings` | `POST /brackets/settings` | Change or reset saved defaults |
 | 5 | `merge_hdr` | `POST /hdr-merges` | Starts a job |
 | 6 | `create_mask` | `POST /photos/{id}/masks` | Starts a job; adjustments through `apply_edit` |
-| 6 | `denoise` | `POST /photos/denoise` | Starts a job. Takes a target |
+| 6 | `denoise` | `POST /photos/denoise` | Starts a job. Takes a target. Follows the rules unless told otherwise |
+| 6 | `get_denoise_rules` | `GET /denoise/rules` | Current rules |
+| 6 | `update_denoise_rules` | `POST /denoise/rules` | Change or reset the rules |
 | 6 | `index_descriptions` | `POST /descriptions/index` | Index a target for description search, or choose folders to keep indexed |
 
 ## On a desktop computer

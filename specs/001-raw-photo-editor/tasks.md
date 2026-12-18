@@ -75,7 +75,7 @@ Using the queue for scans and hashing (T021) is connected when T020 joins.
 - [ ] T017 [P] [US1] Write tests in `internal/equipment/equipment_test.go` for matching, ambiguity, invalid files, last valid version and re-matching, including a synthetic camera and lens added only through files. Implement `internal/equipment/` and add the camera profile and the lens profiles named in the reference configuration in `equipment/` (FR-035, FR-036, SC-012, E04, E05)
 - [ ] T018 [P] [US1] Write tests in `internal/ingest/arw_test.go` for EXIF, embedded previews, missing previews, and corrupt and truncated files, then implement `internal/ingest/arw.go` and thumbnails in `internal/ingest/thumbnail.go` (FR-003, E03, E13)
 - [ ] T019 [P] [US1] Write tests in `internal/ingest/identity_test.go` for `quick_key` and `content_hash`: duplicates at two paths, the same file uploaded twice, two identical files arriving together, and moved files. Implement `internal/ingest/identity.go` (FR-006, E02)
-- [ ] T020 [P] [US1] Write tests in `internal/ingest/watch_test.go` for partial copies, missed events, rescans, unmounted roots and relinking, then implement `internal/ingest/watch.go` (S1.1, S1.2, FR-002, E01)
+- [ ] T020 [P] [US1] Write tests in `internal/ingest/watch_test.go` for partial, paused and interrupted copies, files whose RAW data is missing or still empty at the end, missed events, rescans, unmounted roots and relinking, then implement `internal/ingest/watch.go` (S1.1, S1.2, FR-002, E01, E27)
 - [ ] T021 [P] [US1] Write tests in `internal/jobs/queue_test.go` for leases, retries up to 3 attempts, cancellation and restart, then implement `internal/jobs/queue.go` and use it for scans and hashing (FR-021)
 - [ ] T022 [P] [US3] Write tests in `internal/httpapi/security_test.go` for foreign, missing and allowed `Host` and `Origin` on API, event, upload, `/mcp` and static routes, then implement `internal/httpapi/security.go` and `internal/httpapi/server.go` (FR-015)
 - [ ] T023 [P] [US3] Write tests in `internal/httpapi/events_test.go` for delivery to two clients, reconnecting, and batches larger than one `NOTIFY` payload, then implement `internal/catalog/notify.go` and `internal/httpapi/events.go` (FR-013)
@@ -262,17 +262,17 @@ T076 and T078 share only `develop/`, which T078 reads and does not change.
 T092 uses a fake `yeuta-local`. The join runs it against the real one.
 
 - [ ] T084 [US11] Copy the approved `yeuta-travel` declaration from plan.md into the root `AGENTS.md`, and add the systemd user service in `packaging/yeuta-local.service` with its package in `flake.nix`
-- [ ] T085 [P] [US11] Write tests in `cmd/yeuta-local/config_test.go` for `local.toml` (unknown keys, an address other than loopback, names used by another computer) and for a second instance being refused, then implement `cmd/yeuta-local/main.go` and `cmd/yeuta-local/config.go`, reusing `internal/httpapi/security.go` (FR-072)
+- [ ] T085 [P] [US11] Write tests in `cmd/yeuta-local/config_test.go` for `local.toml` (unknown keys, an address other than loopback, names used by another computer, a root on a network mount) and for a second instance being refused, then implement `cmd/yeuta-local/main.go` and `cmd/yeuta-local/config.go`, reusing `internal/httpapi/security.go` (FR-072)
 - [ ] T086 [P] [US11] Write tests in `internal/local/buffer_test.go` for storing before showing, order, restarts, the fixed retry schedule, a lost confirmation, several edits of one photo, a conflict holding back only that photo, resolving or discarding it, reserved IDs, rating, editing and undoing a photo before it is registered, moving its changes when the server already has the content, and sending 1,000 changes in batches with one result each. Implement the SQLite buffer in `internal/local/buffer.go` (S11.3, S11.4, FR-069)
 - [ ] T087 [P] [US11] Write tests in `internal/local/forward_test.go` for forwarding catalog use cases and events, cached reads while disconnected, ratings reaching the server before 1,000 waiting thumbnails, direct answers while connected and `waiting` otherwise, and differing versions, then implement `internal/local/forward.go` and `internal/local/cache.go` (FR-069, FR-071, E29)
 - [ ] T088 [P] [US11] Write tests in `internal/app/computers_test.go` for registering a computer and its roots, reserving ID blocks, reporting new and vanished files, the `location` filter and folder summaries, and refusing file work on another computer's files, then implement `internal/app/computers.go` and its routes in `internal/httpapi/computers.go` (FR-067, FR-070, FR-072, E26, E28)
-- [ ] T089 [P] [US11] Write tests in `internal/ingest/relink_test.go` for files copied over SMB: paused copies, full size reserved first, equal content, the same name and size with another capture time, the same name with other content, a laptop file gone before its fingerprint was sent, and ratings, edits, tags and collections kept. Implement `internal/ingest/relink.go` (S11.5, FR-006, FR-070, E27)
+- [ ] T089 [P] [US11] Write tests in `internal/ingest/relink_test.go` for files copied to a watched server folder: equal content, the same name with other content, a copy that is still incomplete, a laptop file gone before its fingerprint was sent, and ratings, edits, tags and collections kept. Implement `internal/ingest/relink.go` (S11.5, FR-006, FR-070, E27)
 - [ ] T090 [P] [US11] Write tests in `internal/local/files_test.go` for scanning laptop folders, what is sent to the server, and files removed, then implement `internal/local/files.go` on top of `internal/ingest/` (S11.1, FR-067, E26)
 - [ ] T091 [P] [US11] Write tests in `internal/local/render_test.go` for proxies, 1:1 tiles, agent previews and exports of laptop files without a request to the server for image data, exporting while disconnected, a photo on both computers, and requests covering both computers. Implement `internal/local/render.go` and `internal/local/split.go` with the shared file work and the bundled worker (S11.2, FR-010, FR-068)
 - [ ] T092 [P] [US11] Write tests in `ui/library/location_test.go` and `ui/develop/waiting_test.go` for where each photo is, folder summaries, the "Adding" group, the number of waiting changes, resolving a conflict, Develop refused for a file on another computer, and reporting the selection and showing photos on request. Implement `ui/library/location.go`, `ui/develop/waiting.go` and `ui/appstate.go`, and connect the desktop app to `yeuta-local` in `cmd/yeuta/main.go` (S11.3, S11.4, S11.6, S11.8, FR-070, FR-071, FR-073, E28)
 - [ ] T093 [US11] Write `tests/parity/local_test.go`, which runs every parity case through the laptop's `/mcp` as well, covers the four tools that exist only there, and refuses connections from another computer. Implement `internal/local/mcp.go` (S11.7, S11.8, FR-017, FR-020, FR-072, FR-073)
 - [ ] T094 [US11] Write `tests/travel/link.go`, a proxy that limits and cuts the connection and counts bytes, and benchmarks in `tests/bench/travel_test.go` (SC-017, SC-018)
-- [ ] T095 [US11] Write the travel journey in `tests/e2e/travel_test.go`: import, cull, edit and export on the laptop with the connection cut at random, once through the desktop app and once through the local agent, then an SMB-style copy to the server and removal from the laptop (S11.1, S11.2, S11.3, S11.5, S11.6, S11.7, SC-019)
+- [ ] T095 [US11] Write the travel journey in `tests/e2e/travel_test.go`: import, cull, edit and export on the laptop with the connection cut at random, once through the desktop app and once through the local agent, then an ordinary file copy to the server and removal from the laptop (S11.1, S11.2, S11.3, S11.5, S11.6, S11.7, SC-019)
 - [ ] T096 **Verifier**: Run the travel journey through `agent-job` and the travel scenarios, repeat the Phase 1 and Phase 2 desktop scenarios through `yeuta-local`, and measure SC-005, SC-013 and SC-015 on the desktop again, and SC-017 and SC-018 (SC-005, SC-013, SC-015, SC-017, SC-018, SC-019, SC-007, SC-016)
 - [ ] T097 **Reviewer**: Review the complete Phase 2 diff
 - [ ] T098 **Owner**: Try editing on the AMD laptop with the steps in quickstart.md, accept the MVP, and record the reference hardware and measured targets in `specs/001-raw-photo-editor/research.md`
@@ -358,12 +358,12 @@ All Phase 3 schema changes land before step 2.
 The contact sheet in T123 is rendered when step 3 joins, because it needs T125.
 
 - [ ] T122 [US8] **Owner**: Provide the color target and lens grid shots for the reference set in `YEUTA_SAMPLES`
-- [ ] T123 [P] [US8] Build the camera profile and lens data in `equipment/` with a repeatable recipe in `equipment/README.md`. Add the built-in looks from `contracts/looks.md` in `equipment/looks/`, with a contact sheet for the owner to approve (FR-058, FR-022, FR-023)
+- [ ] T123 [P] [US8] Build the camera profile and lens data in `equipment/` with a repeatable recipe in `equipment/README.md`. Add the built-in looks from `contracts/looks.md` in `equipment/looks/`, with a test in `internal/equipment/looks_test.go` that every group has exactly one default and each Standard look stays within the shared limits, with a contact sheet for the owner to approve (FR-058, FR-022, FR-023)
 - [ ] T124 [US8] Extend `develop/params.go` with the Phase 4 groups in `contracts/edit-params.md`, under a new `engine_version`, tested in `develop/params_color_test.go` (FR-052)
 - [ ] T125 [P] [US8] Add reference images and tests in `develop/color_test.go`, then implement color profiles, looks (every field in `contracts/looks.md`, and strength 0, 50 and 100), vibrance, saturation, color ranges and curves in `develop/color.go` and the shader (S8.4, S8.5, FR-058, FR-022, FR-023, FR-052)
 - [ ] T126 [P] [US8] Write tests in `develop/lens_test.go` for residual distortion, vignetting, chromatic aberration and turning each off, then implement `develop/lens.go` and the shader (S8.1, FR-022)
 - [ ] T127 [P] [US8] Write tests in `internal/app/calibration_test.go` that old edits keep their calibration until upgraded and that uncalibrated lenses stay editable, then implement `internal/app/calibration.go` (S8.2, S8.3, FR-011)
-- [ ] T128 [P] [US8] Write tests in `ui/develop/color_test.go`, then implement the color, curve, look and lens panels in `ui/develop/color.go`, with looks grouped by brand (S8.5, FR-058, S8.1, S8.2, S8.4)
+- [ ] T128 [P] [US8] Write tests in `ui/develop/color_test.go`, then implement the color, curve, look and lens panels in `ui/develop/color.go`, with looks grouped by brand, Standard first and applied when a brand is chosen (S8.5, FR-058, S8.1, S8.2, S8.4)
 - [ ] T129 [P] [US8] Add `list_looks` and the Phase 4 edit fields to HTTP and MCP, tested in `tests/parity/color_test.go` (FR-020)
 - [ ] T130 [US8] Write `tests/render/target_test.go`, which measures ΔE2000 on the color target under both illuminants (SC-010)
 - [ ] T131 **Verifier**: Run the Phase 4 checks with `tests/render/target_test.go`, and repeat SC-003 and SC-006 with the new engine (SC-010, SC-007, SC-016)
@@ -415,15 +415,15 @@ T134 uses the worker protocol with a fake worker. The join runs it with the real
 | 6 | T151 |  |  |
 | 7 | T152 |  |  |
 
-`derived_assets`, the Phase 6 `EditParams` groups and one new `engine_version` for both land before step 3.
+`derived_assets`, `denoise_rules`, the Phase 6 `EditParams` groups and one new `engine_version` for both land before step 3.
 
 - [ ] T143 [US10] **Owner**: Approve the models and their code and weight licenses, and provide the noise calibration frames
 - [ ] T144 [US10] Write tests in `internal/worker/infer_test.go` for model loading, cancellation, memory limits, running every model on the CPU, choosing a GPU provider only after its known-input check passes, and falling back to the CPU when a provider is missing, fails or runs out of memory. Implement ONNX Runtime in `internal/worker/infer.go` (FR-074)
 - [ ] T145 [P] [US10] Write tests in `internal/app/masks_test.go` and `develop/masks_test.go`, then implement subject, sky and person masks and local adjustments in `internal/app/masks.go`, `develop/masks.go` and the shader. Cover the `derived_assets` rules in data-model.md, reverting to an earlier mask, and old edits rendering as before under the new `engine_version` (S10.1, FR-011, FR-027)
-- [ ] T146 [P] [US10] Build the reference camera's noise profile in the private equipment directory. Write tests in `internal/app/denoise_test.go` on both sides of the camera's gain change, for the `denoise` group and its stored asset, reverting, copying to other photos, cameras without a profile, and old edits rendering as before under the new `engine_version`, then implement `internal/app/denoise.go` (S10.2, FR-011, FR-028)
+- [ ] T146 [P] [US10] Build the reference camera's noise profile in the private equipment directory. Write tests in `internal/app/denoise_test.go` on both sides of the camera's gain change, for the `denoise` group and its stored asset, reverting, copying to other photos, cameras without a profile, and old edits rendering as before under the new `engine_version`, and in `internal/app/denoise_rules_test.go` for every rule in `contracts/denoise.md`: the ISO limit, rule order, camera and folder rules, each override level, when rules run and when they do not, leaving a photo early, stored decisions surviving a rule change, saving while denoise runs, and each reason it cannot run. Implement `internal/app/denoise.go` and `internal/app/denoise_rules.go` (S10.2, S10.4, S10.5, FR-011, FR-028, FR-061, FR-075, FR-076)
 - [ ] T147 [P] [US10] Add `pgvector` and embeddings. Write tests in `internal/app/describe_test.go` for relevance order on a labeled set, and for indexing only the chosen photos and folders, then implement `internal/app/describe.go` and the `description` filter (S10.3, FR-029, FR-061)
-- [ ] T148 [P] [US10] Implement masks, denoise comparison and description search in `ui/develop/masks.go`, `ui/develop/denoise.go` and `ui/library/filterbar.go`, with tests beside them (S10.1, S10.2, S10.3)
-- [ ] T149 [P] [US10] Add the Phase 6 routes and tools, tested in `tests/parity/ai_test.go` (S10.3, FR-020)
+- [ ] T148 [P] [US10] Implement masks, denoise comparison, the on and off choice with the rule that decided, the rules editor, and description search in `ui/develop/masks.go`, `ui/develop/denoise.go` and `ui/library/filterbar.go`, with tests beside them (S10.1, S10.2, S10.3, S10.4, S10.5, FR-076)
+- [ ] T149 [P] [US10] Add the Phase 6 routes and tools, including denoise rules and overrides, tested in `tests/parity/ai_test.go` (S10.3, S10.5, FR-020, FR-076)
 - [ ] T150 [US10] Write `tests/e2e/ai_test.go`, which runs every AI feature with outbound network access blocked (FR-030)
 - [ ] T151 **Verifier**: Run the Phase 6 checks and repeat SC-003 and SC-006 with masks (SC-007, SC-016)
 - [ ] T152 **Reviewer**: Review the complete Phase 6 diff
@@ -519,6 +519,8 @@ Every acceptance scenario, requirement, success criterion and edge case, with th
 | S10.1 | T145, T148 |
 | S10.2 | T146, T148 |
 | S10.3 | T147, T148, T149 |
+| S10.4 | T146, T148 |
+| S10.5 | T146, T148, T149 |
 | S11.1 | T090, T095 |
 | S11.2 | T091, T095 |
 | S11.3 | T086, T092, T095 |
@@ -592,7 +594,7 @@ Every acceptance scenario, requirement, success criterion and edge case, with th
 | FR-058 | T123, T125, T128 |
 | FR-059 | T015, T040 |
 | FR-060 | T077, T079 |
-| FR-061 | T032, T041, T117, T135, T147 |
+| FR-061 | T032, T041, T117, T135, T146, T147 |
 | FR-062 | T032, T041, T049 |
 | FR-063 | T111, T115, T117 |
 | FR-064 | T111, T112, T117 |
@@ -606,6 +608,8 @@ Every acceptance scenario, requirement, success criterion and edge case, with th
 | FR-072 | T085, T088, T093 |
 | FR-073 | T092, T093 |
 | FR-074 | T001, T061, T062, T064, T144 |
+| FR-075 | T146 |
+| FR-076 | T146, T148, T149 |
 
 ### Success criteria
 
@@ -661,7 +665,7 @@ Every acceptance scenario, requirement, success criterion and edge case, with th
 | E24 Move interrupted or disk full | T111, T112 |
 | E25 File cannot be moved | T111, T112 |
 | E26 Laptop files removed too early | T088, T090 |
-| E27 SMB copy pauses or reserves its size | T089 |
+| E27 Copy pauses or is interrupted | T020, T089 |
 | E28 Laptop photo seen elsewhere | T088, T092 |
 | E29 Versions differ | T087 |
 

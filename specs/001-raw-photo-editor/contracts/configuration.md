@@ -51,6 +51,7 @@ path = "/home/me/Pictures/exports"
 ```
 
 - `listen` must be a loopback address. Startup fails otherwise.
+- Roots must be on the laptop's own disks. `yeuta-local` refuses a root on a network mount, because the server's files would then be counted as a second copy on the laptop.
 - Root and destination names must not be used by another computer. The cache and the buffer are kept in the user's XDG cache and state directories.
 - Equipment profiles come from the server and are cached.
 
