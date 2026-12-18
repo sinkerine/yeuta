@@ -9,6 +9,8 @@ These are starting points chosen by judgment, not measurement. Each phase checks
 | 1 | Grid | Sort | See filter.md | Capture time, oldest first |
 | 1 | Ingest | File counts as complete after no change for | 1 to 60 s | 2 s |
 | 1 | Ingest | Full rescan interval | 1 to 1440 min | 15 min |
+| 1 | Folder target | Include subfolders | On, off | Off |
+| 1 | Folder target | Most photos | 1 to 10,000 | 1,000 |
 | 2 | JPEG export | Quality | 1 to 100 | 92 |
 | 2 | JPEG export | Color sampling | 4:4:4, 4:2:0 | 4:4:4 |
 | 2 | Any export | Size | Full, or long edge in px | Full |
@@ -17,6 +19,9 @@ These are starting points chosen by judgment, not measurement. Each phase checks
 | 2 | Any export | Metadata groups to remove, with `custom` | See below | None |
 | 2 | Any export | File name | Template | Original name |
 | 2 | Agent preview | Long edge, quality | Up to 2048 px, 1 to 100 | 1024 px, 85 |
+| 3 | Move photos | Include the whole stack | On, off | On |
+| 3 | Move photos | Name already taken | Distinct name, skip | Distinct name |
+| 3 | Move photos | Create a missing destination folder | On, off | Off |
 | 3 | Auto-stack | Largest time gap | 0 to 3600 s | 2 s |
 | 3 | Similar photos | Largest difference in the 64-bit hash | 0 to 32 bits | 10 bits |
 | 4 | Lens correction | Distortion, vignetting, chromatic aberration | On, off | All on |
@@ -30,6 +35,7 @@ These are starting points chosen by judgment, not measurement. Each phase checks
 | 5 | JPEG XL | Distance (0 is lossless) | 0 to 15 | 1.0 |
 | 6 | Masks | Feather, invert | 0 to 100; on, off | 10, off |
 | 6 | Masks | Local adjustments | As in edit-params.md | 0 |
+| 6 | Description search | Folders kept indexed | Any | None |
 | 6 | Description search | Most results | 1 to 500 | 200 |
 
 ## Export metadata (Phase 2)

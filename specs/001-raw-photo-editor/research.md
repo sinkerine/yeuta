@@ -16,8 +16,8 @@ Checked against source: mygo `803ebee` (28 commits after `v1.0.0-beta.14`), MCP 
 
 ## R1. Toolchain and versions
 
-- **Decision**: Go 1.27.x, Rust stable, PostgreSQL 18, supplied by a Nix flake dev shell. mygo is pinned to the exact `803ebee` pseudo-version.
-- **Rationale**: mygo's `go.mod` requires Go 1.27.3, which nixpkgs has. The development host has no Go, Rust or PostgreSQL installed. PostgreSQL 19.0 is one month old, and nixpkgs still has a release candidate.
+- **Decision**: Go 1.27.x, a C/C++ toolchain (for cgo shims in `yeuta-worker`), and PostgreSQL 18, supplied by a Nix flake dev shell. mygo is pinned to the exact `803ebee` pseudo-version.
+- **Rationale**: mygo's `go.mod` requires Go 1.27.3, which nixpkgs has. The development host has no Go or PostgreSQL installed. PostgreSQL 19.0 is one month old, and nixpkgs still has a release candidate.
 - **Rule**: never use `go get mygo@latest`. The module proxy resolves it to `v0.11.1`, not the 1.0 beta line.
 - **Alternatives**: containers for development (poor fit for a GPU desktop app); PostgreSQL 19 (no feature needed).
 
@@ -71,16 +71,16 @@ Checked against source: mygo `803ebee` (28 commits after `v1.0.0-beta.14`), MCP 
 
 ## R9. RAW decoding
 
-- **Decision**: LibRaw 0.22.x behind a small C++ shim in the Rust worker. Output is camera-space linear RGB with black level removed. White balance used during demosaicing is divided out again.
-- **Rationale**: LibRaw lists the reference camera. The `libraw-rs` crate was last updated in 2021, so it is not used.
+- **Decision**: LibRaw 0.22.x behind a small C++ shim called via cgo in the isolated Go worker (`cmd/yeuta-worker`). Output is camera-space linear RGB with black level removed. White balance used during demosaicing is divided out again.
+- **Rationale**: LibRaw lists the reference camera. Calling it through a thin C++ shim in `internal/worker/shim/` avoids a second language toolchain while keeping `yeutad` and `yeuta` cgo-free.
 - **Risk**: reduced-size lossless variants may not contain full Bayer data **[unverified]**; the spec then disables Develop with a reason. Spike S3 covers the two tested modes.
-- **Fallback**: `rawler` 0.8, if it passes the same samples.
+- **Fallback**: if LibRaw fails a tested ARW mode, stop at T010 for a human decision.
 
 ## R10. Viewport
 
 - **Decision**: mygo `ui/shader`, as in design section 6. Confirmed: four image inputs per shader, reusable uniform values without per-frame maps, and CPU drawing when no GPU exists.
 - **Gate**: S2 must meet SC-003 on native Linux, Chromium and Firefox before Phase 2 starts. Safari and an integrated GPU are measured when the owner provides the devices.
-- **Fallback**: the design's Rust wasm threads, or a framework review. That is a human decision.
+- **Fallback**: a framework review. That is a human decision.
 
 ## R11. Image encoding
 
@@ -117,7 +117,15 @@ Measured on 2026-12-18 from the metadata of a real library.
 - The ARW tags `ReleaseMode2`, `SequenceLength` and `SequenceImageNumber` identify continuous brackets. Most groups are complete, with 3 or 5 frames.
 - Most steps are 1.0 EV, then 0.7. The pause between frames is usually under 0.2 s.
 - ISO changes within about half of the complete groups, so detection without tags must allow it. Aperture never changes.
-- **Consequence**: automatic merging will run often. A merged file takes about 6 bytes per pixel before compression, so importing a bracket-heavy shoot needs disk space and background time. Merges run as background jobs and stop with a clear reason when the disk is full.
+- **Consequence**: a folder can hold many brackets. A merged file takes about 6 bytes per pixel before compression, so detection runs only on folders the owner chooses. Merges run as background jobs and stop with a clear reason when the disk is full.
+
+## R16. Moving between folders
+
+- **Decision**: rename within one filesystem. Between filesystems, copy, check the SHA-256, then delete the source.
+- **Rationale**: library folders can be on separate filesystems, where a rename between them fails. An unverified copy followed by a delete could lose an original.
+- **Lightroom as the model**: folders move whole, with their subfolders, and XMP and matching JPEG files follow the RAW. This comes from search summaries of Adobe's help pages, which could not be opened directly.
+- **Deliberate differences**: Lightroom moves only the top photo of a collapsed stack, and a photo moved out of its folder leaves the stack. The owner asked for the whole stack to move. Yeuta's stacks may also span folders (FR-034), so a member moved on its own stays in its stack.
+- **Note**: snapshots of the source filesystem keep the old data, so moving between filesystems can use extra space until those snapshots expire.
 
 ## Spikes (milestone M0)
 

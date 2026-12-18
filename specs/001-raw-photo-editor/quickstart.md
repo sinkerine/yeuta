@@ -4,7 +4,7 @@ Scenarios that show each phase works. The commands are the interface the impleme
 
 ## Prerequisites
 
-- Nix with flakes. `nix develop` provides Go, Rust, PostgreSQL 18, Chromium, Firefox and `exiftool`.
+- Nix with flakes. `nix develop` provides Go, a C/C++ toolchain, PostgreSQL 18, Chromium, Firefox and `exiftool`.
 - A GPU for viewport checks. CPU rendering does not count toward SC-003.
 - Real ARW files from the reference camera, in the modes its configuration lists. Set `YEUTA_SAMPLES` to their directory. They are not committed. Tests that need them fail with a clear message in the full check and are reported as not run in the quick check.
 - Scratch: `${XDG_CACHE_HOME:-$HOME/.cache}/dev-scratch/yeuta/<workspace>/`, for the test database, caches and generated libraries.
@@ -47,11 +47,12 @@ Use only temporary copies of photos. Every E2E run compares original checksums b
 
 1. Auto-stack bursts, change a cover, split and unstack. **Expect** ratings, edits and files unchanged.
 2. Remove a photo and rescan. **Expect** it stays out, and returns with its edits when restored.
-3. Delete files, interrupting `yeutad` at each step. **Expect** completion or rollback at startup.
-4. Try deletion with a stale revision, on a read-only root, and through a symlink leaving the root. **Expect** refusal with a reason.
+3. Move a folder containing subfolders, JPEG and XMP files and an unrelated text file to another folder on the same disk, then to one on another disk, interrupting `yeutad` at each step, and undo. Do it once by dragging and once through MCP. Then move one member of a stack. **Expect** every file complete in one place, unchanged checksums, the catalog matching the disk, and edits, stacks and collections kept. The whole folder moves, and the whole stack follows its member.
+4. Delete files, interrupting `yeutad` at each step. **Expect** completion or rollback at startup.
+5. Try deletion with a stale revision, on a read-only root, and through a symlink leaving the root. **Expect** refusal with a reason.
 
 ## Phases 4 to 6
 
 - **Color**: SC-010 on the target shots; an old edit renders identically after a new calibration is installed.
-- **HDR**: detect brackets in a set that also has ordinary bursts, change a setting and detect again; import a bracket the camera marked and expect one merged photo without confirmation; merge a handheld bracket and view the export on SDR and HDR displays; a set that cannot be aligned creates no photo.
+- **HDR**: detect brackets in a set that also has ordinary bursts, change a setting and detect again; run it on one folder and expect marked brackets there merged without confirmation, and none in a sibling folder; merge a handheld bracket and view the export on SDR and HDR displays; a set that cannot be aligned creates no photo.
 - **AI**: mask, denoise and revert, and search by description, with outbound network access blocked.

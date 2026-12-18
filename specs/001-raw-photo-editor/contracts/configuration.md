@@ -30,6 +30,8 @@ name = "default"
 path = "/srv/exports"
 ```
 
+`read_only = true` suits Phases 1 and 2. Moving, deleting and restoring files in a root need it to be false.
+
 Startup fails if roots, cache, data and export paths overlap, or if there is no upload target or more than one. All file access resolves symlinks and must stay inside its root.
 
 ## Camera profile: `equipment/cameras/*.toml`
@@ -73,6 +75,7 @@ Fields and built-in looks: [looks.md](./looks.md). Versions, validation and relo
 
 ## Rules
 
+- `raw_extensions` limits what is ingested as a camera file. HDR photos merged by Yeuta are DNG files and are accepted without being listed.
 - Matching ignores case and surrounding spaces. A lens profile that names a camera wins over one that does not. Two equally specific matches are an error on both files.
 - An invalid file is reported by `list_equipment`. Other files load. If a reload breaks a profile that was valid, its last valid version stays active.
 - Changed content needs a higher `version`. Versions used by edits are kept in `calibrations`.

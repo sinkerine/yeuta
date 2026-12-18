@@ -5,7 +5,7 @@ One JSON type for the filter bar, smart collections and `search_photos`. Unknown
 ```json
 {
   "version": 1,
-  "source": {"folder": {"root_id": 1, "path": "2026/12", "recursive": true}},
+  "source": {"folder": {"root": "photos", "path": "2026/12", "recursive": true}},
   "text": {"query": "harbor", "in": ["file_name", "folder", "tag", "camera", "lens"]},
   "rating": {"op": "gte", "value": 3},
   "flag": ["pick"],

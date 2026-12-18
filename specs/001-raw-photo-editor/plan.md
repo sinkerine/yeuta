@@ -6,7 +6,7 @@
 
 ## Summary
 
-One Go server, `yeutad`, owns the PostgreSQL catalog and serves a shared mygo client on desktop and web, plus external agents over MCP. All three use the same use cases. Originals are never modified. Edits are stored as versioned parameters, drawn by a GPU shader in the viewport and by a matching Go engine on the server. A separate Rust worker handles native decoding and encoding.
+One Go server, `yeutad`, owns the PostgreSQL catalog and serves a shared mygo client on desktop and web, plus external agents over MCP. All three use the same use cases. Originals are never modified. Edits are stored as versioned parameters, drawn by a GPU shader in the viewport and by a matching Go engine on the server. A separate Go+cgo worker handles native decoding and encoding.
 
 The architecture is design.md with five corrections from [research.md](./research.md#corrections-to-designmd). Those with the most effect on the build:
 
@@ -16,13 +16,13 @@ The architecture is design.md with five corrections from [research.md](./researc
 
 ## Technical Context
 
-**Language/Version**: Go 1.27.x; Rust stable with a C++ shim for the worker
+**Language/Version**: Go 1.27.x (with cgo and a C++ shim for the isolated worker)
 
 **Primary Dependencies**: mygo at `803ebee`, MCP Go SDK 1.9.1, pgx 5, goose 3, fsnotify; LibRaw 0.22.x and libjpeg-turbo in the worker
 
 **Storage**: PostgreSQL 18; originals, trash, exports and a rebuildable cache on server disks
 
-**Testing**: `go test` with real PostgreSQL, `cargo test`, mygo `ui.Tester`, Chromium and Firefox, a standard MCP client
+**Testing**: `go test` with real PostgreSQL, mygo `ui.Tester`, Chromium and Firefox, a standard MCP client
 
 **Target Platform**: Linux server; Linux and macOS desktop, then Windows; current Chrome, Firefox and Safari
 
@@ -30,7 +30,7 @@ The architecture is design.md with five corrections from [research.md](./researc
 
 **Performance Goals**: SC-001 to SC-005, SC-011 and SC-013 to SC-015 in the spec
 
-**Constraints**: No cgo in Go binaries; one catalog writer process; no credentials; wasm is single-threaded with a 4 GB address space
+**Constraints**: No cgo in `cmd/yeutad` or `cmd/yeuta` (cgo isolated to `cmd/yeuta-worker`); one catalog writer process; no credentials; wasm is single-threaded with a 4 GB address space
 
 **Scale/Scope**: One owner, several clients, 100,000 photos, high-resolution RAW files, six phases
 
@@ -42,7 +42,7 @@ Checked before research and again after design. No violations.
 
 | Principle | Status | How the plan meets it |
 |-----------|--------|-----------------------|
-| I. Originals and file lifecycle | Pass | Four separate use cases for remove, delete, restore and empty. No code that moves originals before Phase 3. Append-only history with `base_revision` |
+| I. Originals and file lifecycle | Pass | Separate, recorded use cases for move, remove, delete, restore and empty. No code that moves originals before Phase 3. Append-only history with `base_revision` |
 | II. Server authority and parity | Pass | One table maps every use case to its route and tool, and a test enforces it |
 | III. Independent roles | Pass | Milestones are sequential. Inside one, up to three executors work in separate worktrees on lanes that do not overlap, and one executor integrates them. Verification and review run on frozen, integrated source |
 | IV. Evidence | Pass, continues in tasks.md | Each milestone has an exit check. tasks.md must map every criterion in all six phases |
@@ -67,6 +67,8 @@ specs/001-raw-photo-editor/
 ├── contracts/
 │   ├── use-cases.md         # HTTP routes, MCP tools, errors, events
 │   ├── filter.md
+│   ├── moving.md            # Moving files between folders
+│   ├── targets.md           # Photos or a folder to process
 │   ├── edit-params.md       # Parameters and proxy format
 │   ├── bracket-detection.md
 │   ├── defaults.md          # Defaults for every feature
@@ -80,8 +82,9 @@ specs/001-raw-photo-editor/
 
 ```text
 cmd/
-├── yeutad/              # Server
-└── yeuta/               # Desktop and js/wasm client, web drop listener
+├── yeutad/              # Server (no cgo)
+├── yeuta/               # Desktop and js/wasm client, web drop listener (no cgo)
+└── yeuta-worker/        # Isolated native worker (Go + cgo)
 internal/
 ├── app/                 # Use cases; the only entry point for handlers
 ├── catalog/             # SQL, migrations, filter compiler
@@ -90,12 +93,12 @@ internal/
 ├── storage/             # Root-confined file access, cache, atomic writes
 ├── httpapi/             # Routes, SSE, uploads, Host and Origin checks
 ├── mcpserver/           # Tools
-└── jobs/                # Queue and worker supervision
+├── jobs/                # Queue and worker supervision
+└── worker/              # cgo bindings and C++ shim (LibRaw, codecs, ONNX Runtime)
 api/                     # Request, result and filter types shared with the client
 develop/                 # EditParams, Go engine, histogram, shader source
 client/                  # API client
 ui/                      # mygo views
-worker/                  # Rust crate and C++ shim
 equipment/               # Shipped reference profiles
 tests/                   # parity, e2e, render and bench
 flake.nix, justfile, AGENTS.md
@@ -118,7 +121,7 @@ Milestones run in order. Each ends with verification on frozen source. Steps and
 | **M2.2 Edit** | Light, crop, histogram, history, conflicts, copying | SC-009, one history entry per drag |
 | **M2.3 Detail and export** | 1:1 tiles, sharpening, noise reduction, jobs, JPEG | SC-008, SC-014, interrupted exports. **MVP** |
 | **M3.1 Stacks** | Stacks, auto-stack, drag and drop, custom order | SC-011 |
-| **M3.2 Clean up** | Removal, trash, restore, emptying, similar photos | Interruption at every step, SC-007 |
+| **M3.2 Clean up** | Moving files, removal, trash, restore, emptying, similar photos | Interruption at every step, SC-007 |
 | **M4 Color** | Profiles, lens correction, looks, color, curve | SC-010, old edits unchanged |
 | **M5 HDR and formats** | Bracket detection and its settings, merge, gain map, AVIF, JPEG XL, HDR viewport if possible | Story 9 |
 | **M6 AI** | Masks, denoise, description search | Story 10, no outbound traffic |
@@ -162,7 +165,7 @@ Approved by the owner on 2026-12-18. M0 adds this declaration to the root `AGENT
 | Viewport misses SC-003 on Firefox, Safari or integrated GPUs | S2 before Phase 2. A failed target goes to the owner with the fallbacks in R10 |
 | Grid gestures conflict | S1; otherwise handle reordering through the cell drag |
 | Go and shader engines drift apart | Comparison tests for every engine version on each change |
-| Deletion loses data | Intent record, same-filesystem rename, root confinement and interruption tests |
+| Moving or deletion loses data | Intent record, rename without overwriting, verified copy between filesystems, root confinement and interruption tests |
 | Anyone on the network can empty the trash | Accepted in the spec. Loopback is the default, and backups stay outside Yeuta |
 
 ## Complexity Tracking

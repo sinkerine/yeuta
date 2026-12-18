@@ -31,7 +31,7 @@ PostgreSQL 18. IDs are `bigint` identities. Times are `timestamptz`. A table or 
 
 ### photo_files (Phase 1)
 
-`id`, `photo_id`, `root_id`, `rel_path`, `file_name`, `size`, `mtime`, `available`, `last_seen_at`; `trash_path` (P3). Unique on `(root_id, rel_path)`. A photo is missing when none of its files is available.
+`id`, `photo_id`, `root_id`, `rel_path`, `file_name`, `size`, `mtime`, `available`, `last_seen_at`; `trash_path`, `reappeared_at` (P3). Unique on `(root_id, rel_path)`. A photo is missing when none of its files is available.
 
 ### library_roots, watched_folders (Phase 1)
 
@@ -46,7 +46,7 @@ PostgreSQL 18. IDs are `bigint` identities. Times are `timestamptz`. A table or 
 
 `id`, `source_key` (SHA-256 of the sorted source content hashes), `result_photo_id`, `operation_id`, `automatic`, `created_at`. `result_photo_id` is not a foreign key, so the record outlives a permanently deleted result. Automatic merging skips any `source_key` already recorded. A user or agent may still merge the same photos again on request.
 
-**Merged files**: a linear DNG with 16-bit floating-point samples, written to `yeuta-hdr/<year>/` in the upload root with a temporary name, then renamed. It becomes an ordinary photo with its own `photo_files` row and content hash, and is removed, trashed and restored like any other. It uses the camera and lens profiles of its sources.
+**Merged files**: a linear DNG with 16-bit floating-point samples, written to `yeuta-hdr/<year>/` in the upload root with a temporary name, then renamed. It becomes an ordinary photo with its own `photo_files` row and content hash, and is removed, trashed and restored like any other. It uses the camera and lens profiles of its sources. A photo with a `photo_sources` entry skips the RAW extension and Bayer checks, so Develop is enabled for it.
 
 ### derived_assets (Phase 6)
 
@@ -76,7 +76,7 @@ Parameter format: [contracts/edit-params.md](./contracts/edit-params.md).
 ## Operations (Phase 1)
 
 - **operations**: `id`, `type`, `source` (`web`, `desktop`, `mcp`, `system`), `client_id`, `client_name`, `state`, `created_at`.
-- **operation_items**: `operation_id`, `photo_id`, `before`, `after`, `result`, `reason`. `before` and `after` hold only touched fields. `photo_id` is not a foreign key, so the record survives permanent deletion; file paths are copied in for deletion types. Clients undo their own operations, and any client may undo a `system` operation. Undoing an automatic merge removes the merged photo from the catalog and keeps its file.
+- **operation_items**: `operation_id`, `photo_id`, `before`, `after`, `result`, `reason`. `before` and `after` hold only touched fields. `photo_id` is not a foreign key, so the record survives permanent deletion; file paths are copied in for move and deletion types. Clients undo their own operations, and any client may undo a `system` operation. Undoing an automatic merge removes the merged photo from the catalog and keeps its file.
 
 ## Jobs (Phase 1 for scans, Phase 2 for rendering)
 
@@ -91,13 +91,15 @@ photo:      active ──remove──► removed ──restore──► active
 
 operation:  applied ◄──redo── undone        empty_trash: applied, never undone
             applied ──undo──► undone
-            deletions: intent ──► applied | rolled_back
+            moves and deletions: intent ──► applied | rolled_back
 
 job:        queued ──► running ──► succeeded | failed | cancelled
             running ──lease expired──► queued (up to 3 attempts, then failed)
 ```
 
 A removed photo must be restored before its files can be deleted.
+
+When a trashed photo's content reappears in a watched folder, ingest sets `reappeared_at` and creates no photo. Restoring on request then uses the reappeared file, and the copy in the trash stays until the trash is emptied.
 
 ## Rules
 
@@ -109,7 +111,11 @@ A removed photo must be restored before its files can be deleted.
 | Undo applies only where touched fields still equal `after` | [research R8](./research.md#r8-undo) |
 | Deletion needs each photo's current `revision`, size and mtime | Use case in `internal/app`, FR-019 |
 | Every write emits a change event in its transaction | `NOTIFY` |
-| Batches: at most 1,000 photos per request, 200 per transaction, one result per photo | `internal/app` |
+| A folder move changes the paths of every file row below it, including removed, trashed and missing photos, and of `watched_folders`, `auto_run_folders`, folders kept indexed and folder sources in saved filters, in one transaction | [contracts/moving.md](./contracts/moving.md), FR-065 |
+| Companion files are found on disk by base name when needed and are not cataloged. Their old and new paths are kept in the operation item | FR-066 |
+| A move changes `root_id`, `rel_path` and `file_name` in `photo_files` and raises the photo's `revision`, in one transaction with its operation item. Nothing else about the photo changes | [contracts/moving.md](./contracts/moving.md), FR-064 |
+| Work covers only the request's [target](./contracts/targets.md), fixed when the request is accepted | `internal/app/target.go`, FR-061 |
+| Batches: at most 1,000 explicit photos per request, 200 per transaction, one result per photo | `internal/app` |
 
 The batch limit bounds writes. The UI splits larger selections into several requests that share one operation ID, so undo is a single step.
 

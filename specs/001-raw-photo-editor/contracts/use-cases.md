@@ -8,49 +8,54 @@ Each row is one use case in `internal/app`. UI (through HTTP) and agents (throug
 | 1 | `get_filter_values` | `POST /photos/facets` | Remaining values with counts |
 | 1 | `get_photo` | `GET /photos/{id}` | Metadata, files, revisions |
 | 1 | `get_thumbnail` | `GET /photos/{id}/thumbnail` | Embedded preview image |
-| 1 | `update_photos` | `POST /photos/update` | Rating, flag, label, tags |
-| 1 | `set_lens_profile` | `POST /photos/lens-profile` | Override or clear |
+| 1 | `update_photos` | `POST /photos/update` | Rating, flag, label, tags. Takes a target |
+| 1 | `set_lens_profile` | `POST /photos/lens-profile` | Override or clear. Takes a target |
 | 1 | `list_tags` | `GET /tags` | Tags with counts |
-| 1 | `update_tag` | `POST /tags/update` | Rename, merge or delete |
+| 1 | `update_tag` | `POST /tags/update` | Rename, merge or delete. `dry_run` returns the number of photos affected |
 | 1 | `list_collections` | `GET /collections` | Manual and smart |
-| 1 | `update_collection` | `POST /collections/update` | Create, rename, delete, add, remove; reorder (P3) |
+| 1 | `update_collection` | `POST /collections/update` | Create, rename, delete, add (takes a target), remove; reorder (P3) |
 | 1 | `list_operations` | `GET /operations` | Recent batches and deletions |
 | 1 | `undo_operation` | `POST /operations/{id}/undo` | Undo or redo |
 | 1 | `create_upload` | `POST /uploads` | Returns the upload URL |
-| 1 | `list_library_folders` | `GET /folders` | Roots, folders, state |
+| 1 | `list_library_folders` | `GET /folders` | Roots, folders and subfolders with photo counts, watch state |
 | 1 | `update_library_folder` | `POST /folders/update` | Watch, unwatch, rescan |
 | 1 | `list_equipment` | `GET /equipment` | Profiles and errors |
 | 1 | `reload_equipment` | `POST /equipment/reload` | Validate and reload |
 | 1 | `list_jobs` | `GET /jobs` | Filter by state |
-| 1 | `get_job` | `GET /jobs/{id}` | Progress, result, error |
+| 1 | `get_job` | `GET /jobs/{id}` | Progress, result, error. Long results are paged |
 | 1 | `cancel_job` | `POST /jobs/{id}/cancel` | |
 | 2 | `render_preview` | `POST /photos/{id}/render` | Image and histogram; optional unsaved params or region |
 | 2 | `get_edit_history` | `GET /photos/{id}/history` | |
 | 2 | `apply_edit` | `POST /photos/{id}/edit` | Partial params with `base_revision` |
 | 2 | `revert_edit` | `POST /photos/{id}/revert` | New revision from an old one |
-| 2 | `copy_edit` | `POST /edits/copy` | Chosen groups to many photos |
-| 2 | `upgrade_edit` | `POST /edits/upgrade` | Current engine and calibration |
+| 2 | `copy_edit` | `POST /edits/copy` | Chosen groups to many photos. Takes a target |
+| 2 | `upgrade_edit` | `POST /edits/upgrade` | Current engine and calibration. Takes a target |
 | 2 | `list_export_destinations` | `GET /export-destinations` | Names only, not arbitrary paths |
-| 2 | `export_photos` | `POST /exports` | Starts a job. Options, including `metadata` and `remove`, are in [defaults.md](./defaults.md) |
+| 2 | `export_photos` | `POST /exports` | Starts a job. Takes a target. Options, including `metadata` and `remove`, are in [defaults.md](./defaults.md) |
 | 3 | `get_stack` | `GET /stacks/{id}` | |
 | 3 | `update_stack` | `POST /stacks/update` | Create, add, remove, reorder, split, unstack |
-| 3 | `auto_stack` | `POST /stacks/auto` | Preview or apply |
-| 3 | `find_similar` | `POST /photos/similar` | Groups for review |
+| 3 | `auto_stack` | `POST /stacks/auto` | Preview or apply. Takes a target |
+| 3 | `find_similar` | `POST /photos/similar` | Groups for review. Takes a target |
+| 3 | `move_photos` | `POST /photos/move` | Move chosen photos with their stacks and companion files. See [moving.md](./moving.md) |
+| 3 | `move_folder` | `POST /folders/move` | Move or rename a whole folder with everything in it. See [moving.md](./moving.md) |
 | 3 | `remove_photos` | `POST /photos/remove` | Files stay |
-| 3 | `delete_photo_files` | `POST /photos/delete-files` | To trash; destructive |
+| 3 | `delete_photo_files` | `POST /photos/delete-files` | To trash, with companion files; destructive |
 | 3 | `restore_photos` | `POST /photos/restore` | From removed or trash |
 | 3 | `list_removed` | `GET /removed` | |
-| 3 | `list_trash` | `GET /trash` | Photos and size |
+| 3 | `list_trash` | `GET /trash` | Photos, size, and which have reappeared in a watched folder |
 | 3 | `empty_trash` | `POST /trash/empty` | Named photos; permanent, destructive |
 | 4 | `list_looks` | `GET /looks` | Set through `apply_edit` |
-| 5 | `detect_brackets` | `POST /brackets/detect` | Finds brackets and merges those allowed by `auto_merge`; optional settings for this run |
+| 5 | `detect_brackets` | `POST /brackets/detect` | Takes a target. Finds brackets and merges those allowed by `auto_merge`; optional settings for this run |
 | 5 | `get_bracket_settings` | `GET /brackets/settings` | Saved defaults |
 | 5 | `update_bracket_settings` | `POST /brackets/settings` | Change or reset saved defaults |
 | 5 | `merge_hdr` | `POST /hdr-merges` | Starts a job |
 | 6 | `create_mask` | `POST /photos/{id}/masks` | Starts a job; adjustments through `apply_edit` |
-| 6 | `denoise` | `POST /photos/denoise` | Starts a job |
+| 6 | `denoise` | `POST /photos/denoise` | Starts a job. Takes a target |
+| 6 | `index_descriptions` | `POST /descriptions/index` | Index a target for description search, or choose folders to keep indexed |
 
 Phase 6 text search is a `description` field in `search_photos`.
+
+"Takes a target" means explicit photos or a folder, as defined in [targets.md](./targets.md). A target is always required.
 
 ## Client-only routes
 
@@ -69,6 +74,7 @@ These deliver bytes or events. They are not use cases and need no tool.
 - MCP writes are recorded with source `mcp`.
 - Batch results: `{operation_id, applied, skipped, failed, items: [{photo_id, status, reason}]}`.
 - `search_photos` pages for agents (default 50, at most 500). The HTTP form can return the full ordered ID list.
+- Removing, deleting and emptying the trash take explicit photos only, never a folder or filter.
 - Deletion requests are `[{photo_id, revision}]`. A filter is a validation error.
 - `apply_edit` merges the given fields into the current parameters. `null` resets a field to its default.
 

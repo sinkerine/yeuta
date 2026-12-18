@@ -22,16 +22,16 @@ Each phase ends with a usable release on web, desktop and MCP. Phases 1 and 2 to
 |-------|---------------|----------|
 | 1. Library | Cull a shoot | Ingest, upload, grid, ratings, flags, labels, tags, collections, filters, sorting, multi-select, batch undo, live sync, camera and lens recognition |
 | 2. Develop and export | Finish and export photos | Light controls, histogram, crop, sharpening, noise reduction, history, conflicts, copying edits, 1:1 view, jobs, JPEG export |
-| 3. Organize and clean up | Keep a large library tidy | Stacks, drag and drop inside the app, custom order, similar photos, catalog removal, file deletion and trash |
+| 3. Organize and clean up | Keep a large library tidy | Stacks, drag and drop inside the app, custom order, similar photos, moving files between folders, catalog removal, file deletion and trash |
 | 4. Color | Accurate, styled color | Camera calibration, lens correction, looks, color controls, tone curve |
 | 5. HDR and formats | HDR photos | Bracket detection, HDR merge, gain-map JPEG, AVIF, JPEG XL, HDR viewport |
 | 6. AI | Local and assisted edits | Masks, local adjustments, AI denoise, search by description |
 
 | Phase | Stories (scenarios) | Requirements | Targets |
 |-------|---------------------|--------------|---------|
-| 1 | 1 (1-4), 3 (1, 4), 4 (1), 6, 7 (1-3, 7, 8) | FR-001 to 003, 005, 006, 012, 013, 015 to 019, 035, 036, 039 to 045, 048; file drop from FR-046 | SC-001, 002, 005, 013, 015 |
-| 2 | 2, 3 (2, 3), 4 (2-5) | FR-007 to 011, 014, 021, 037, 049 to 051, 060 | SC-003, 004, 006, 008, 009, 012, 014 |
-| 3 | 1 (5-7), 4 (6, 7), 5, 7 (4-6) | FR-026, 032 to 034, 038, 046, 047, 053 to 055 | SC-011 |
+| 1 | 1 (1-4), 3 (1, 4), 4 (1, 9), 6, 7 (1-3, 7-9) | FR-001 to 003, 005, 006, 012, 013, 015 to 019, 035, 036, 039 to 045, 048, 061, 062; file drop from FR-046 | SC-001, 002, 005, 012, 013, 015 |
+| 2 | 2, 3 (2, 3), 4 (2-5) | FR-007 to 011, 014, 021, 037, 049 to 051, 060 | SC-003, 004, 006, 008, 009, 014 |
+| 3 | 1 (5-7), 4 (6, 7, 10), 5, 7 (4-6, 10, 11) | FR-026, 032 to 034, 038, 046, 047, 053 to 055, 063 to 066 | SC-011 |
 | 4 | 8 | FR-022, 023, 052, 058 | SC-010 |
 | 5 | 9 | FR-024, 025, 031, 056, 057 | |
 | 6 | 10 | FR-027 to 030 | |
@@ -39,7 +39,7 @@ Each phase ends with a usable release on web, desktop and MCP. Phases 1 and 2 to
 
 A requirement that mentions a feature from a later phase applies to that feature once it ships. For example, filtering by stacked photos arrives with stacks in Phase 3.
 
-**Out of scope**: testing or shipping profiles for equipment outside the reference set, sensors without a standard Bayer pattern, multi-user accounts and permissions, mobile apps, offline editing, an agent or chat UI built into Yeuta, changing the contents of original files, moving originals between folders, cataloging camera JPEG or HEIF files, importing Lightroom catalogs.
+**Out of scope**: testing or shipping profiles for equipment outside the reference set, sensors without a standard Bayer pattern, multi-user accounts and permissions, mobile apps, offline editing, an agent or chat UI built into Yeuta, changing the contents of original files, cataloging camera JPEG or HEIF files, importing Lightroom catalogs.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -119,6 +119,8 @@ The photographer connects their own AI agent to Yeuta over MCP. The agent finds 
 6. **Given** photos the agent was asked to discard, **When** it removes them from the catalog or deletes their files, **Then** the result is the same as in the UI, and the UI can restore them.
 7. **Given** a photo changed after the agent read it, **When** the agent asks to delete its file, **Then** that photo is skipped and reported, and the others are deleted.
 8. **Given** any feature available in the UI, **When** the agent looks for it, **Then** a tool exists that achieves the same result.
+9. **Given** a folder in the library, **When** the agent asks to process it, with or without its subfolders, **Then** only the photos in that folder are affected, and the agent can first see which photos those are without changing anything.
+10. **Given** a folder or chosen photos, **When** the agent moves them into another library folder, **Then** the same files move as in the UI, with everything in the folder, whole stacks and companion files, the catalog shows the new location, and the result lists every photo that was moved or skipped with a reason.
 
 ---
 
@@ -136,7 +138,7 @@ The photographer groups bursts, brackets and near-identical frames into stacks, 
 2. **Given** a stack, **When** it is collapsed, **Then** only the cover and a photo count show. Expanding it shows all members in order.
 3. **Given** a stack, **When** the user reorders it, changes its cover, removes a photo, splits it or unstacks it, **Then** only the grouping changes.
 4. **Given** a set of photos, **When** the user auto-stacks by a capture-time gap, **Then** the resulting stacks can be previewed before applying, and photos already in a stack are left alone.
-5. **Given** a collapsed stack is selected, **When** the user rates, flags, tags, edits or exports it, **Then** only the cover is affected. When the stack is expanded, the selected members are affected.
+5. **Given** a collapsed stack is selected, **When** the user rates, flags, tags, edits or exports it, **Then** only the cover is affected. When the stack is expanded, the selected members are affected. Moving files is the exception: it always takes the whole stack unless the user chooses otherwise.
 6. **Given** an active filter, **When** any member of a collapsed stack matches, **Then** the stack shows its first matching member and the number of matches.
 7. **Given** a connected agent, **When** it creates or changes a stack, **Then** connected UIs show the change.
 
@@ -173,11 +175,14 @@ The photographer selects many photos with mouse or keyboard, then acts on all of
 1. **Given** the grid, **When** the user clicks, Ctrl/Cmd-clicks, Shift-clicks, uses Shift with the arrow keys, or drags a box over empty space, **Then** the selection changes as in a desktop file manager, including photos scrolled out of view.
 2. **Given** several selected photos, **When** one is made active, **Then** it is visibly distinct. It opens in Develop, becomes the cover when stacking, and is the source when copying edits.
 3. **Given** several selected photos, **When** the user rates, flags, labels, tags, stacks, exports, removes or pastes edits, **Then** the action covers all of them and the number affected is shown.
-4. **Given** several selected photos, **When** one of them is dragged, **Then** all of them move, with a count under the pointer. Dragging an unselected photo moves only that one.
-5. **Given** a drag, **When** it passes over a collection, tag, stack or photo, **Then** valid targets are highlighted and show what dropping will do. Escape cancels.
+4. **Given** several selected photos, **When** one of them is dragged, **Then** all of them move, with a count under the pointer. Dragging an unselected photo drags only that one. Dropping on a folder also takes the rest of each stack and the companion files, as in scenario 10.
+5. **Given** a drag, **When** it passes over a folder, collection, tag, stack or photo, **Then** valid targets are highlighted and show what dropping will do. Escape cancels.
 6. **Given** a manual collection or an expanded stack, **When** photos are dragged within it, **Then** they are reordered, and other clients show the new order.
 7. **Given** RAW files in the operating system's file manager, **When** they are dropped on web or desktop, **Then** they upload and are cataloged. Dropping on a manual collection also adds them to it.
 8. **Given** a completed batch or drop, **When** the user undoes it, **Then** every photo returns to its earlier state, except photos changed elsewhere since, which are listed.
+9. **Given** a folder in the sidebar, **When** the user chooses an action for it, with or without its subfolders, **Then** the number of photos is shown and only those photos are affected.
+10. **Given** selected photos, **When** the user drags them onto a folder in the sidebar, **Then** their whole stacks and companion files are included, the target says how many photos and files will move and where, the files move on disk when dropped, all clients show the new location, and ratings, edits, tags, stacks and collections are unchanged. Undo moves them back.
+11. **Given** a folder in the sidebar, **When** the user drags it onto another folder or renames it, **Then** the folder moves with everything in it, including subfolders and files Yeuta does not catalog, and the catalog, watched folders and saved filters follow the new path.
 
 ---
 
@@ -201,7 +206,7 @@ Photos open with color measured for their camera and with corrections for the at
 
 ### User Story 9 - Merge bracketed exposures to HDR (Priority: P3)
 
-Brackets are merged into one editable HDR photo, automatically when the camera marked them or when the photographer selects them. The photographer then exports a file that shows extended range on HDR displays and looks correct on others.
+Within the photos or folders the photographer chooses, brackets are merged into one editable HDR photo: without confirmation when the camera marked them, otherwise after review. The photographer then exports a file that shows extended range on HDR displays and looks correct on others.
 
 **Why this priority**: High value for some scenes, but not needed daily.
 
@@ -228,19 +233,19 @@ The photographer selects a subject, sky or person for local adjustments, denoise
 
 1. **Given** an open photo, **When** the user requests a subject mask, **Then** an editable mask appears and adjustments apply only inside it.
 2. **Given** a high-ISO photo, **When** denoise finishes, **Then** the result can be compared with and reverted to the original.
-3. **Given** an indexed library, **When** the user or agent searches "red car at night", **Then** results are ordered by relevance.
+3. **Given** an indexed folder, **When** the user or agent searches "red car at night", **Then** results are ordered by relevance.
 
 ### Edge Cases
 
 - **Original moved, deleted or on an unmounted drive**: the photo is marked missing. Its ratings, edits and previews remain, and it relinks when the same content reappears.
 - **Same content at two paths, or uploaded twice**: cataloged as one photo.
 - **Corrupt or truncated ARW**: listed with an error; ingest of other files continues.
-- **Camera without a profile, or a RAW variant without full Bayer data**: can be browsed, rated and stacked; Develop is disabled with a reason. Adding a camera profile enables Develop for existing photos of that camera.
+- **Camera without a profile, or a RAW variant without full Bayer data**: can be browsed, rated and stacked; Develop is disabled with a reason. HDR photos merged by Yeuta are the exception and can be edited. Adding a camera profile enables Develop for existing photos of that camera.
 - **Invalid equipment profile**: rejected with the reason; other profiles keep working.
 - **Selected photo leaves the view** because of a filter change: it is deselected, so no action affects photos the user cannot see. Scrolling does not deselect.
 - **Photo stops matching the filter after an edit**: during culling it stays until the filter is reapplied or the user moves on, so the grid does not jump.
 - **Batch action fails for some photos**: the others still complete, and failures are listed.
-- **Photos dropped on a folder or smart collection**: refused, because originals are never moved between folders and smart collections are defined by their filter.
+- **Photos dropped on a smart collection**: refused, because smart collections are defined by their filter. Dropping on a folder moves the files. Dropping on the folder they are already in does nothing.
 - **Stack left with one photo**: the stack is dissolved.
 - **Photo added to a second stack**: it moves, since a photo belongs to at most one stack. Grouping a collapsed stack with other photos brings all its members.
 - **Stack member's original goes missing**: it keeps its place in the stack.
@@ -252,8 +257,11 @@ The photographer selects a subject, sky or person for local adjustments, denoise
 - **Agent supplies a file path outside the library**: refused.
 - **Deleted photo has copies in several places**: the confirmation says so, and all reachable copies move to the trash.
 - **File cannot be deleted** (missing, unreachable or on a read-only folder): that photo stays in the catalog and is reported.
-- **Deleted file is copied back into a watched folder**: if it is still in the trash, the photo returns with its ratings and edits. Otherwise it is ingested as new.
+- **Deleted file is copied back into a watched folder**: if the photo is still in the trash, it stays there, is marked as reappeared and is offered for restoring. Nothing is restored until the user or an agent asks. If the trash was emptied, the file is ingested as new.
 - **Source frames of an HDR merge are deleted**: the merged photo is unaffected.
+- **File name already exists in the destination folder**: the moved file gets a distinct name, and nothing is overwritten.
+- **Move interrupted, or the destination disk is full**: each file ends up complete in exactly one of the two folders, and the catalog matches.
+- **File cannot be moved** (missing, changed on disk, or in or to a read-only library folder): that photo stays where it is and is reported.
 
 ## Requirements *(mandatory)*
 
@@ -264,13 +272,17 @@ The photographer selects a subject, sky or person for local adjustments, denoise
 - **FR-001**: System MUST keep one shared catalog of photos, metadata, ratings, flags, tags, collections, edits and edit history on the server.
 - **FR-002**: System MUST ingest RAW files of configured cameras (tested with ARW only) from watched server folders and from client uploads.
 - **FR-003**: System MUST show embedded previews before any RAW decoding.
-- **FR-004**: System MUST never change the contents of original files. It MUST move or delete them only when a user or agent explicitly requests file deletion, restore or emptying the trash.
+- **FR-004**: System MUST never change the contents of original files. It MUST move or delete them only when a user or agent explicitly requests a move, file deletion, restore or emptying the trash, or undoes one of these.
 - **FR-005**: Users MUST be able to rate, flag, color-label, tag, filter and group photos, including smart collections and keyboard-only culling.
 - **FR-006**: System MUST identify photos by content, so that moved files relink and exact duplicates are not cataloged twice.
 - **FR-038**: Users MUST be able to remove photos from the catalog without touching their files, and restore them.
 - **FR-053**: Users MUST be able to delete photos together with their files. Deleted files go to a trash, can be restored to their original location, and stay there until the trash is emptied.
 - **FR-054**: Removal, file deletion and emptying the trash MUST be separate actions. The UI MUST confirm the last two, and none of them may run automatically.
-- **FR-055**: System MUST record every removal, deletion, restore and emptying with its time, source and affected files.
+- **FR-063**: Users and agents MUST be able to move original files between library folders, by dragging onto a folder, from a menu and through MCP. A move MUST never overwrite a file, and MUST be undoable. Moving a photo that belongs to a stack MUST move the whole stack by default, with a choice to move only the selected photos.
+- **FR-065**: Users and agents MUST be able to move or rename a whole folder. Everything in it MUST move, including subfolders and files Yeuta does not catalog, and either the whole folder moves or nothing does. Files that another program adds to the old folder after the switch stay there and are reported.
+- **FR-066**: Companion files, meaning XMP, JPEG, HEIF and voice memo files beside an original with the same base name, MUST stay with it when it is moved, renamed, deleted or restored.
+- **FR-064**: A move MUST update each photo's folder, path and file name in the catalog together with the file, so folder views, filters and search are correct at once. It MUST keep the photo's identity, capture metadata, ratings, edits, history, tags, stack and collections.
+- **FR-055**: System MUST record every move, removal, deletion, restore and emptying with its time, source and affected files.
 - **FR-032**: Users MUST be able to create, collapse, expand, reorder, split and remove stacks, choose a stack's cover, and auto-stack by capture-time gap.
 - **FR-033**: Stacking MUST NOT change the ratings, tags, edits or originals of its photos.
 - **FR-034**: A stack MAY contain photos from different folders, and its grouping MUST be shared by all clients. Whether it is collapsed is kept per client.
@@ -287,8 +299,10 @@ The photographer selects a subject, sky or person for local adjustments, denoise
 
 - **FR-044**: System MUST support single, toggled, range, box, select-all, invert and clear selection, by mouse and keyboard, across the whole filtered result.
 - **FR-045**: Every action that makes sense for several photos MUST work on the whole selection, subject to the rules for collapsed stacks.
-- **FR-046**: Users MUST be able to drag photos onto collections, tags, stacks and other photos (to stack them), reorder by dragging, and drop RAW files from the operating system to upload them.
+- **FR-046**: Users MUST be able to drag photos onto folders (to move the files), collections, tags, stacks and other photos (to stack them), reorder by dragging, and drop RAW files from the operating system to upload them.
 - **FR-047**: Every drag action MUST also be possible from a menu or the keyboard.
+- **FR-061**: System MUST process only the photos named in a request or inside a folder named in it. It MUST NOT widen that set, except for the rest of a stack when moving and for companion files, both of which are shown beforehand, and a request without a target MUST be refused rather than applied to the whole library. Background work on photos, such as bracket detection and description indexing, MUST run only for folders the user chose. Cataloging is limited to watched folders and uploads. Renaming, merging or deleting a named tag, collection or stack affects the photos that belong to it, and the number affected MUST be available first.
+- **FR-062**: Users and agents MUST be able to choose a folder as the target of every batch processing action, with or without its subfolders and optionally narrowed by a filter, and see the affected photos before running it.
 - **FR-048**: Users and agents MUST be able to undo and redo their own batch and drag actions, and any action the system took automatically. Emptying the trash cannot be undone.
 
 **Equipment profiles**
@@ -319,7 +333,7 @@ The photographer selects a subject, sky or person for local adjustments, denoise
 **Agent access**
 
 - **FR-016**: System MUST expose an MCP server that external agents connect to over the network.
-- **FR-017**: Agents MUST be able to do everything users can do in the UI, including removing photos, deleting files, restoring and emptying the trash. Only display state, such as selection, zoom and collapsed stacks, is excluded.
+- **FR-017**: Agents MUST be able to do everything users can do in the UI, including moving files, removing photos, deleting files, restoring and emptying the trash. Only display state, such as selection, zoom and collapsed stacks, is excluded.
 - **FR-018**: UI and agent actions MUST follow the same validation, conflict and history rules.
 - **FR-019**: No client or agent may read, write or delete files outside the library, trash and export destinations. Deletion requests MUST name the photos explicitly, not by filter, and MUST skip photos changed since the requester last read them.
 - **FR-059**: Every adjustable setting in every feature MUST have a documented default that gives a usable result without further input. UI and agents MUST get the same defaults.
@@ -336,7 +350,7 @@ The photographer selects a subject, sky or person for local adjustments, denoise
 - **FR-058**: System MUST ship a set of built-in looks styled after well-known camera brands, and let the owner add more through configuration. No look is applied by default.
 - **FR-052**: Users MUST be able to adjust vibrance, saturation, hue, saturation and luminance per color range, and a tone curve for all channels or each one.
 - **FR-024**: System MUST merge exposure brackets with alignment and deghosting into an editable photo.
-- **FR-056**: System MUST find likely exposure brackets in a chosen set of photos from capture time, exposure settings and, where available, the camera's bracketing metadata. Complete groups identified from camera metadata MUST be merged without confirmation by default, including after new photos are imported. Users and agents MUST be able to turn this off or extend it to all groups, and to review groups that were not merged. Automatic merging MUST NOT change the source files, ratings or edits, or merge the same group twice.
+- **FR-056**: System MUST find likely exposure brackets in a chosen set of photos from capture time, exposure settings and, where available, the camera's bracketing metadata. Complete groups identified from camera metadata MUST be merged without confirmation by default, within the photos detection was run on. Detection MUST NOT run by itself, except on new photos in folders the user chose for it. No folder is chosen by default. Users and agents MUST be able to turn this off or extend it to all groups, and to review groups that were not merged. Automatic merging MUST NOT change the source files, ratings or edits, or merge the same group twice.
 - **FR-057**: Users and agents MUST be able to configure bracket detection: the largest time gap, fewest and most frames, smallest exposure step and total range, which exposure settings may vary, and whether camera metadata is used. Every setting MUST have a default and a stated range.
 - **FR-025**: System MUST export AVIF, JPEG XL and gain-map HDR JPEG.
 - **FR-026**: System MUST identify visually similar photos for review, without deleting any.
@@ -345,7 +359,7 @@ The photographer selects a subject, sky or person for local adjustments, denoise
 
 - **FR-027**: System MUST generate editable subject, sky and person masks for local adjustments.
 - **FR-028**: System MUST denoise RAW data using the noise profile of the photo's camera. A profile MUST be able to describe a change in the camera's gain behavior at given ISO values. Denoise is unavailable for cameras without a noise profile.
-- **FR-029**: System MUST support search by text description.
+- **FR-029**: System MUST support search by text description, within the photos or folders chosen for indexing.
 - **FR-030**: Photo content MUST NOT leave the server for AI processing by Yeuta. Images returned to an agent the owner connected are the exception.
 - **FR-031**: Desktop MUST show extended-range output on HDR displays where the platform supports it.
 
@@ -359,7 +373,10 @@ The photographer selects a subject, sky or person for local adjustments, denoise
 - **Collection**: A manual group of photos with its own order, or a saved filter.
 - **Camera profile**: How to recognize a camera body, which RAW files it produces, and its calibration assets.
 - **Lens profile**: How to recognize a lens, and its correction data.
-- **Operation**: A recorded batch, removal or deletion, with its source, affected photos and what is needed to undo it.
+- **Target**: The photos a request works on: named photos, or a folder with or without its subfolders.
+- **Companion file**: An XMP, JPEG, HEIF or voice memo file beside an original with the same base name. It is not cataloged and stays with its original.
+- **HDR merge record**: Which source photos were merged, so automatic merging does not repeat it.
+- **Operation**: A recorded batch, move, removal or deletion, with its source, affected photos and what is needed to undo it.
 - **Job**: A long operation with type, state, progress, result or error.
 - **Calibration asset**: A versioned color profile, lens profile, look or noise profile.
 
@@ -375,12 +392,12 @@ Measured on the owner's server and workstation over a wired local network, unles
 - **SC-004**: An uncached photo shows its preview within 300 ms and is ready to edit within 2 seconds.
 - **SC-005**: A change saved in one client shows in other connected clients within 1 second, 95% of the time.
 - **SC-006**: For a set of reference edits, web, desktop and export renderings at the same size, without sharpening and noise reduction, differ by an average ΔE2000 of at most 1 and a 99th percentile of at most 2, before JPEG compression.
-- **SC-007**: Original checksums are unchanged after the full test suite of ingest, edit, merge and export, and after deleting and restoring files.
+- **SC-007**: Original checksums are unchanged after the full test suite of ingest, edit, merge and export, and after moving, deleting and restoring files.
 - **SC-008**: With no UI open, a standard MCP client completes search, edit, preview and export using only the tool descriptions.
 - **SC-009**: Concurrent-edit tests with two clients and an agent lose no saved edit.
 - **SC-011**: In a library of 100,000 photos, collapsing or expanding a stack shows within 100 ms, 95% of the time.
 - **SC-012**: A test camera profile and a test lens profile can be added and take effect through configuration alone.
-- **SC-013**: Rating, tagging or dropping 1,000 selected photos completes within 2 seconds.
+- **SC-013**: Rating or tagging 1,000 selected photos, or dropping them on a collection or tag, completes within 2 seconds. Moving files to a folder is excluded, because it depends on the disks.
 - **SC-014**: At 1:1, 95% of sharpening and noise reduction changes show within 500 ms.
 - **SC-015**: Selecting all photos in a library of 100,000 shows within 200 ms.
 - **SC-016**: Every UI feature in a release has a passing test that achieves the same result through MCP alone.

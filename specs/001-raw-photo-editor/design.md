@@ -25,7 +25,7 @@ mygo facts were checked against [egoist/mygo](https://github.com/egoist/mygo) at
  External agent ────────┴─ MCP ───► yeutad (Go, no cgo) ───► PostgreSQL
                                        │      │
                                        │      └──► originals, trash, cache, exports
-                                       └─ stdio/files ─► yeuta-worker (Rust/C)
+                                       └─ stdio/files ─► yeuta-worker (Go + cgo/C++)
                                                          decode, HDR merge, ONNX, encoders
 ```
 
@@ -38,6 +38,7 @@ mygo facts were checked against [egoist/mygo](https://github.com/egoist/mygo) at
 ```text
 cmd/yeutad/          server entry point
 cmd/yeuta/           mygo client, for desktop and js/wasm
+cmd/yeuta-worker/    isolated worker entry point (Go + cgo)
 internal/app/        use cases: the only entry point for HTTP and MCP handlers
 internal/catalog/    PostgreSQL queries and migrations
 internal/equipment/  camera and lens profile loading, validation and matching
@@ -45,17 +46,17 @@ internal/ingest/     watching, hashing, EXIF, embedded preview extraction
 internal/httpapi/    HTTP and SSE handlers
 internal/mcpserver/  MCP tools
 internal/jobs/       queue and worker supervision
+internal/worker/     cgo/C++ bindings for LibRaw, libjpeg-turbo, libultrahdr, ONNX Runtime
 develop/             EditParams, reference tone engine, histogram, shader source: no I/O
 client/              API client used by the UI
 ui/                  mygo views
-worker/              Rust crate, with LibRaw, libultrahdr, ONNX Runtime
 ```
 
 Boundaries:
 
 - Only `ui/` and `cmd/yeuta/` import mygo. This contains changes in mygo's beta API.
 - `develop/` compiles for the server, desktop and `js/wasm`, so all three share the same parameters and constants. It holds the shader source as text and does not import mygo; `ui/` compiles and draws it.
-- No cgo in either Go binary.
+- No cgo in `cmd/yeutad` or `cmd/yeuta`. Only `cmd/yeuta-worker` uses cgo and imports `internal/worker/`.
 
 ## 4. Data
 
@@ -133,7 +134,7 @@ Profiles are files in a server configuration directory, one per camera or lens. 
 
 ## 5. RAW decoding and caching
 
-- The worker decodes ARW through LibRaw. `rawler` is an alternative, but its coverage of the reference camera is unconfirmed.
+- The worker decodes ARW through LibRaw. Its camera list must include the reference camera.
 - Ingest reads only EXIF and the embedded JPEG, in Go.
 - Opening a photo creates a linear proxy with a 2048 px long edge. Intermediate math is float32. The proxy is stored and sent as 16-bit integers with a square-root encoding, split into high and low bytes for the shader: about 17 MB uncompressed at 2048 x 1365, or 4 MB at 1024 px.
 - The client shows the embedded preview first, then a 1024 px proxy, then 2048 px.
@@ -174,7 +175,6 @@ mygo shaders cannot return a histogram, so the client computes it in Go from a s
 |--------|--------|
 | **mygo `ui/shader`** | **Chosen.** One shader for every client; fast and accurate in the spike below |
 | Goroutines in the browser | Not possible: Go's `js/wasm` target has one thread, and the [thread proposal](https://github.com/golang/go/issues/56305) is closed |
-| Rust wasm threads with `wasm-bindgen-rayon` | Fallback. Uses CPU cores, but adds a second engine, cross-origin isolation headers, and a copy into mygo's canvas per frame |
 | WebGPU compute | Could also compute the histogram, but is not on by default in stable Firefox on Linux and is limited in Chrome there |
 | Server-rendered frames | Adds network latency and encoding to every slider step |
 | TypeScript web frontend with its own WebGL | Works, but means a second UI |
@@ -197,7 +197,7 @@ Not covered: the native desktop build, Firefox, Safari, integrated GPUs, real AR
 
 mygo constraints:
 
-- **`native.Texture` cannot do what the original design assumed.** It is documented for Swift modules on macOS and for Direct3D 11 shared BGRA8 textures on Windows. Rust modules, Linux and browsers have no documented path, and BGRA8 carries no 10-bit or HDR output.
+- **`native.Texture` cannot do what the original design assumed.** It is documented for Swift modules on macOS and for Direct3D 11 shared BGRA8 textures on Windows. Linux and browsers have no documented path, and BGRA8 carries no 10-bit or HDR output.
 - **`ui/shader`** reads at most four images per pass, each 8 bits per channel. The proxy takes two. The third holds the tone curve and look LUTs together; the fourth holds up to four masks, one per channel. Canvases between passes are also 8-bit, so keep the tone pipeline in one pass.
 - **HDR viewport (FR-031)** has no confirmed mygo path. It needs its own spike and possibly upstream work. It blocks nothing else.
 
@@ -279,7 +279,7 @@ Served by `yeutad` at `/mcp` over Streamable HTTP, using the official Go SDK. Ha
 - Validate `Host` and `Origin` against configured values on every endpoint, including `/mcp`. Network isolation does not stop a website open in the owner's browser from sending requests to `yeutad`. Requests without `Origin`, as from desktop and most agents, are accepted.
 - Listen on loopback by default. The owner sets the private network address explicitly.
 - The source recorded in history is self-reported and is not proof of identity.
-- `yeutad` needs write access to library roots for uploads and deletion. Only the trash code in `internal/app` may rename or delete originals. The worker gets read-only access to the files for its job.
+- `yeutad` needs write access to library roots for uploads and deletion. Only the trash and move code in `internal/app` may rename or delete originals. The worker gets read-only access to the files for its job.
 
 ## 10. Jobs
 

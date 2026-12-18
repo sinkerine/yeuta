@@ -1,6 +1,6 @@
 # Contract: Bracket Detection
 
-Phase 5. Finds likely exposure brackets among given photo IDs and, by default, merges the complete ones the camera itself marked as brackets.
+Phase 5. Finds likely exposure brackets in the given [target](./targets.md), such as a folder, and, by default, merges the complete ones the camera itself marked as brackets.
 
 ## Settings
 
@@ -14,7 +14,7 @@ Phase 5. Finds likely exposure brackets among given photo IDs and, by default, m
 | `vary` | `shutter`, `shutter_iso` | `shutter_iso` | Exposure settings that may differ within a bracket |
 | `use_camera_metadata` | Boolean | true | Prefer the camera's bracketing tags when present |
 | `auto_merge` | `off`, `camera_metadata`, `all` | `camera_metadata` | Which groups merge without confirmation. `all` includes groups inferred from time and exposure |
-| `run_after_import` | Boolean | true | Run detection on newly imported photos once an import has been quiet for 60 seconds |
+| `auto_run_folders` | List of folders, each with `recursive` | Empty | Run detection on new photos in these folders once an import has been quiet for 60 seconds. Photos elsewhere are never touched, and a photo moved into such a folder does not count as new |
 
 The defaults fit real brackets, measured in [research R15](../research.md#r15-real-brackets).
 
@@ -36,7 +36,8 @@ A request may override any field for one run. Other fields use the saved default
 - Each merged group starts one background `merge_hdr` job with the defaults in [defaults.md](./defaults.md), recorded as an operation with source `system`.
 - A group already recorded in `hdr_merges` is skipped, even if the merged photo was later removed or permanently deleted.
 - Any client can undo an automatic merge.
-- Photos already in the library when Phase 5 is installed are not merged unless detection is run on them.
+- Only photos in the target are considered. A bracket that is partly outside it counts as incomplete.
+- Photos already in a folder when it is added to `auto_run_folders` are not merged unless detection is run on them.
 - If a merge fails, the source photos stay as they are and the job shows the reason.
 - A caller that wants only a list sends `auto_merge: "off"` for that run.
 
