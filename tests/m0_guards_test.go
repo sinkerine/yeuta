@@ -30,6 +30,44 @@ func TestBoundaryViolations(t *testing.T) {
 	}
 }
 
+func TestBoundaryPhotoReaderScope(t *testing.T) {
+	for _, tc := range []struct {
+		file   string
+		reject bool
+	}{
+		{"tests/probe_helper.go", true},
+		{"tests/render/repository_checks.go", true},
+		{"internal/app/probe_test.go", true},
+		{"internal/app/probe.go", false},
+		{"tests/repository_checks.go", false},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			root := t.TempDir()
+			writeGuardInput(t, root, tc.file, `package probe; import "os"; func read() ([]byte, error) { return os.ReadFile("outside.arw") }`)
+			issues := boundaryIssues(root, []string{tc.file})
+			if tc.reject && !strings.Contains(strings.Join(issues, "\n"), "test photo opens") {
+				t.Fatalf("expected photo-open diagnostic, got %v", issues)
+			}
+			if !tc.reject && len(issues) != 0 {
+				t.Fatalf("unexpected diagnostics: %v", issues)
+			}
+		})
+	}
+}
+
+func TestGitOutputWithTrace(t *testing.T) {
+	root := newGuardRepo(t)
+	t.Setenv("GIT_TRACE", "1")
+	output, err := gitOutput(root, "rev-parse", "--is-inside-work-tree")
+	if err != nil || string(output) != "true\n" {
+		t.Errorf("expected only Git stdout, got %q, %v", output, err)
+	}
+	_, err = gitOutput(root, "rev-parse", "--verify", "HEAD")
+	if err == nil || !strings.Contains(err.Error(), "fatal:") {
+		t.Errorf("expected Git stderr in the error, got %v", err)
+	}
+}
+
 func TestValidPhotoPaths(t *testing.T) {
 	root := t.TempDir()
 	file := "tests/good_test.go"

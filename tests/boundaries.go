@@ -63,7 +63,8 @@ func boundaryIssues(root string, files []string) []string {
 				return true
 			})
 		}
-		if strings.HasSuffix(file, "_test.go") {
+		// The repository checker must inspect arbitrary tracked files and its optional config.
+		if file != "tests/repository_checks.go" && (inTree(file, "tests") || strings.HasSuffix(file, "_test.go")) {
 			checkTestPhotoPaths(file, parsed, imports, report)
 		}
 	}

@@ -22,9 +22,11 @@ import (
 func gitOutput(root string, args ...string) ([]byte, error) {
 	cmd := exec.Command("git", args...)
 	cmd.Dir = root
-	output, err := cmd.CombinedOutput()
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	output, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("git %s: %w: %s", args[0], err, output)
+		return nil, fmt.Errorf("git %s: %w: %s", args[0], err, stderr.String())
 	}
 	return output, nil
 }
