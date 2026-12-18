@@ -2,6 +2,7 @@
 
 Private protocol. Both sides are released together, and the version must match exactly.
 
+- On desktop computers, `yeuta-local` uses the same protocol in place of `yeutad`.
 - `yeutad` starts long-lived worker processes: one for interactive work and one for background work.
 - Frames on stdin and stdout: `uint32` little-endian length, then UTF-8 JSON of at most 1 MiB. Logs go to stderr.
 - Pixels pass through files in a job directory created by `yeutad`. The worker opens originals read-only and writes only inside that directory.

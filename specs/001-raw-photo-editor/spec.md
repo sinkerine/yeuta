@@ -21,7 +21,7 @@ Each phase ends with a usable release on web, desktop and MCP. Phases 1 and 2 to
 | Phase | Usable result | Delivers |
 |-------|---------------|----------|
 | 1. Library | Cull a shoot | Ingest, upload, grid, ratings, flags, labels, tags, collections, filters, sorting, multi-select, batch undo, live sync, camera and lens recognition |
-| 2. Develop and export | Finish and export photos | Light controls, histogram, crop, sharpening, noise reduction, history, conflicts, copying edits, 1:1 view, jobs, JPEG export |
+| 2. Develop, export and travel | Finish and export photos, at home or away | Light controls, histogram, crop, sharpening, noise reduction, history, conflicts, copying edits, 1:1 view, jobs, JPEG export, photos kept on a laptop, agent on the laptop |
 | 3. Organize and clean up | Keep a large library tidy | Stacks, drag and drop inside the app, custom order, similar photos, moving files between folders, catalog removal, file deletion and trash |
 | 4. Color | Accurate, styled color | Camera calibration, lens correction, looks, color controls, tone curve |
 | 5. HDR and formats | HDR photos | Bracket detection, HDR merge, gain-map JPEG, AVIF, JPEG XL, HDR viewport |
@@ -30,7 +30,7 @@ Each phase ends with a usable release on web, desktop and MCP. Phases 1 and 2 to
 | Phase | Stories (scenarios) | Requirements | Targets |
 |-------|---------------------|--------------|---------|
 | 1 | 1 (1-4), 3 (1, 4), 4 (1, 9), 6, 7 (1-3, 7-9) | FR-001 to 003, 005, 006, 012, 013, 015 to 019, 035, 036, 039 to 045, 048, 061, 062; file drop from FR-046 | SC-001, 002, 005, 012, 013, 015 |
-| 2 | 2, 3 (2, 3), 4 (2-5) | FR-007 to 011, 014, 021, 037, 049 to 051, 060 | SC-003, 004, 006, 008, 009, 014 |
+| 2 | 2, 3 (2, 3), 4 (2-5), 11 | FR-007 to 011, 014, 021, 037, 049 to 051, 060, 067 to 073 | SC-003, 004, 006, 008, 009, 014, 017 to 019 |
 | 3 | 1 (5-7), 4 (6, 7, 10), 5, 7 (4-6, 10, 11) | FR-026, 032 to 034, 038, 046, 047, 053 to 055, 063 to 066 | SC-011 |
 | 4 | 8 | FR-022, 023, 052, 058 | SC-010 |
 | 5 | 9 | FR-024, 025, 031, 056, 057 | |
@@ -39,7 +39,7 @@ Each phase ends with a usable release on web, desktop and MCP. Phases 1 and 2 to
 
 A requirement that mentions a feature from a later phase applies to that feature once it ships. For example, filtering by stacked photos arrives with stacks in Phase 3.
 
-**Out of scope**: testing or shipping profiles for equipment outside the reference set, sensors without a standard Bayer pattern, multi-user accounts and permissions, mobile apps, offline editing, an agent or chat UI built into Yeuta, changing the contents of original files, cataloging camera JPEG or HEIF files, importing Lightroom catalogs.
+**Out of scope**: testing or shipping profiles for equipment outside the reference set, sensors without a standard Bayer pattern, multi-user accounts and permissions, mobile apps, desktop apps for macOS or Windows, working for days without a connection, moving files between computers by Yeuta itself (they are copied over SMB), an agent or chat UI built into Yeuta, changing the contents of original files, cataloging camera JPEG or HEIF files, importing Lightroom catalogs.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -235,6 +235,25 @@ The photographer selects a subject, sky or person for local adjustments, denoise
 2. **Given** a high-ISO photo, **When** denoise finishes, **Then** the result can be compared with and reverted to the original.
 3. **Given** an indexed folder, **When** the user or agent searches "red car at night", **Then** results are ordered by relevance.
 
+### User Story 11 - Work from a laptop while traveling (Priority: P1)
+
+The photographer copies a shoot to a Linux laptop and culls, edits and exports it there, over a slow connection to the server. The files stay on the laptop, and the catalog stays on the server. At home they copy the files to the server over SMB, and everything done on the trip is already attached to them.
+
+**Why this priority**: Travel is occasional, but it decides where files live and where work runs, which is hard to change later.
+
+**Independent Test**: With the connection limited to 1 Mbit/s and cut several times, import, cull, edit and export a shoot on the laptop, once in the app and once with an agent. Then copy the folder to the server over SMB and confirm that every rating and edit is there.
+
+**Acceptance Scenarios**:
+
+1. **Given** a folder on the laptop that belongs to the library, **When** RAW files are copied into it, **Then** they appear in the catalog for all clients, and only metadata, a content fingerprint and a thumbnail are sent to the server.
+2. **Given** a photo whose file is on the laptop, **When** it is opened, viewed at 1:1 or exported there, **Then** all of that happens on the laptop at full quality, and no original or editing proxy crosses the network.
+3. **Given** a connection that is slow or drops, **When** the user rates or edits photos, **Then** each change shows at once, survives a restart, and reaches the server exactly once and in order when the connection allows. The app shows how many changes are waiting.
+4. **Given** a waiting edit and a newer edit of the same photo on the server, **When** the waiting edit is sent, **Then** it is reported as a conflict, and the user or agent chooses which to keep.
+5. **Given** files copied from the laptop to a watched server folder over SMB, **When** they are complete, **Then** the server attaches them to the existing photos with their ratings, edits, tags and collections, and shows that the photos are on the server.
+6. **Given** a photo that is only on the server, **When** it is opened on the laptop, **Then** it can be edited from the first small version, sharpens in fixed steps, and stops loading when the user moves on. No mode or setting is needed.
+7. **Given** an agent running on the laptop, **When** it connects to the laptop's own MCP address, **Then** it has the same tools as on the server and works on the laptop's files without sending them to the server.
+8. **Given** photos selected or open in the desktop app, **When** the agent asks, **Then** it learns which they are, and it can open a photo or show a set of photos in the app.
+
 ### Edge Cases
 
 - **Original moved, deleted or on an unmounted drive**: the photo is marked missing. Its ratings, edits and previews remain, and it relinks when the same content reappears.
@@ -262,6 +281,10 @@ The photographer selects a subject, sky or person for local adjustments, denoise
 - **File name already exists in the destination folder**: the moved file gets a distinct name, and nothing is overwritten.
 - **Move interrupted, or the destination disk is full**: each file ends up complete in exactly one of the two folders, and the catalog matches.
 - **File cannot be moved** (missing, changed on disk, or in or to a read-only library folder): that photo stays where it is and is reported.
+- **Laptop files removed before the server has its copy**: the photo is marked missing and keeps its data. It is never treated as deleted.
+- **SMB copy pauses, or shows its full size before the data arrives**: the file is not attached or shown as a new photo until its content matches or it has stopped changing.
+- **Photo on the laptop, seen from the web app or another computer**: it can be browsed, rated and organized. Develop and export are unavailable, with the name of the computer that has the file.
+- **Laptop and server run different versions**: browsing continues, waiting changes are kept, and nothing is sent until the versions match.
 
 ## Requirements *(mandatory)*
 
@@ -291,7 +314,7 @@ The photographer selects a subject, sky or person for local adjustments, denoise
 
 - **FR-039**: Users MUST be able to filter by text in file name, folder, tags, camera and lens.
 - **FR-040**: Users MUST be able to filter by rating (at least, exactly, at most), flag, color label, edited or unedited, and stacked or unstacked.
-- **FR-041**: Users MUST be able to filter by capture date, camera, lens, ISO, aperture, shutter speed, focal length, orientation and tag, using ranges for numbers and dates.
+- **FR-041**: Users MUST be able to filter by capture date, camera, lens, ISO, aperture, shutter speed, focal length, orientation, tag and the computer that has the file, using ranges for numbers and dates.
 - **FR-042**: Filters MUST combine as described in Story 6 and be available to agents.
 - **FR-043**: Users MUST be able to sort by capture time, import time, edit time, rating or file name, in both directions, and by custom order in manual collections.
 
@@ -319,13 +342,13 @@ The photographer selects a subject, sky or person for local adjustments, denoise
 - **FR-051**: Users MUST be able to copy chosen groups of settings from one photo to many.
 - **FR-008**: System MUST show a live RGB histogram, before/after comparison, fit view and 1:1 view.
 - **FR-009**: System MUST store edits as parameters, with attributed, revertible history.
-- **FR-010**: System MUST export full-resolution JPEG to server-readable storage, from the saved edits as of the time the export was requested.
+- **FR-010**: System MUST export full-resolution JPEG to a configured destination on the computer that has the original, from the saved edits as of the time the export was requested.
 - **FR-060**: Exports MUST keep the original's metadata by default. Users and agents MUST be able to choose, for each export, which kinds of metadata to leave out.
 - **FR-011**: A saved edit MUST keep rendering the same way after software or calibration updates unless the user upgrades it.
 
 **Clients and shared access**
 
-- **FR-012**: System MUST provide web and desktop clients with the same functions in every phase, except the HDR viewport (FR-031). Integration with the operating system, such as file dialogs, may differ.
+- **FR-012**: System MUST provide web and desktop clients with the same functions in every phase, except the HDR viewport (FR-031) and work on files that are only on a laptop (FR-068). The desktop client is for Linux only. Integration with the operating system, such as file dialogs, may differ.
 - **FR-013**: System MUST support several clients connected to one server at once and propagate changes between them.
 - **FR-014**: System MUST detect edits and stack changes based on outdated state and reject them without data loss.
 - **FR-015**: System MUST accept any client or agent that can reach it, without credentials, and MUST refuse browser requests that originate from other websites.
@@ -333,11 +356,21 @@ The photographer selects a subject, sky or person for local adjustments, denoise
 **Agent access**
 
 - **FR-016**: System MUST expose an MCP server that external agents connect to over the network.
-- **FR-017**: Agents MUST be able to do everything users can do in the UI, including moving files, removing photos, deleting files, restoring and emptying the trash. Only display state, such as selection, zoom and collapsed stacks, is excluded.
+- **FR-017**: Agents MUST be able to do everything users can do in the UI, including moving files, removing photos, deleting files, restoring and emptying the trash. Changing display state, such as zoom and collapsed stacks, is excluded, apart from FR-073.
 - **FR-018**: UI and agent actions MUST follow the same validation, conflict and history rules.
 - **FR-019**: No client or agent may read, write or delete files outside the library, trash and export destinations. Deletion requests MUST name the photos explicitly, not by filter, and MUST skip photos changed since the requester last read them.
 - **FR-059**: Every adjustable setting in every feature MUST have a documented default that gives a usable result without further input. UI and agents MUST get the same defaults.
 - **FR-020**: Every feature in any phase MUST ship with its agent equivalent at the same time.
+
+**Files on a laptop**
+
+- **FR-067**: A Linux desktop computer MUST be able to hold library folders of its own. Their originals MUST stay there, and only metadata, content fingerprints and thumbnails MUST be sent to the server.
+- **FR-068**: Photos with a file on the computer in use MUST be opened, viewed at 1:1, rendered for agents and exported on that computer, using that file.
+- **FR-069**: Changes made on a desktop computer MUST be stored there first, sent in order, survive restarts, and be applied exactly once. Waiting changes MUST be visible and follow the same conflict rules as any other change. They MUST be sent ahead of images.
+- **FR-070**: When the same content appears in another library folder, on any computer, System MUST attach it to the existing photo after comparing the whole file. Users and agents MUST be able to see on which computers a photo's files are.
+- **FR-071**: Photos that are only on the server MUST load on a desktop computer in fixed steps of increasing size and be editable from the first. System MUST NOT measure the connection or need a mode to do this, and MUST NOT transfer originals on its own.
+- **FR-072**: A desktop computer MUST offer agents running on it an MCP address with the same tools as the server. It MUST accept connections from that computer only, and no request to the server may read, change, move or delete files on it.
+- **FR-073**: Agents on a desktop computer MUST be able to see which photos are selected and open in the app, open a photo there, and show a set of photos.
 
 **Background work**
 
@@ -376,6 +409,8 @@ The photographer selects a subject, sky or person for local adjustments, denoise
 - **Target**: The photos a request works on: named photos, or a folder with or without its subfolders.
 - **Companion file**: An XMP, JPEG, HEIF or voice memo file beside an original with the same base name. It is not cataloged and stays with its original.
 - **HDR merge record**: Which source photos were merged, so automatic merging does not repeat it.
+- **Computer**: The server or a desktop computer that holds library folders.
+- **Waiting change**: A change stored on a desktop computer that the server has not confirmed yet.
 - **Operation**: A recorded batch, move, removal or deletion, with its source, affected photos and what is needed to undo it.
 - **Job**: A long operation with type, state, progress, result or error.
 - **Calibration asset**: A versioned color profile, lens profile, look or noise profile.
@@ -403,15 +438,19 @@ Measured on the owner's server and workstation over a wired local network, unles
 - **SC-016**: Every UI feature in a release has a passing test that achieves the same result through MCP alone.
 - **SC-010**: The reference camera's color target renders with an average ΔE2000 of at most 2 under both calibration illuminants.
 
+- **SC-017**: On a laptop with a 1 Mbit/s connection to the server and 200 ms of delay, rating and slider changes on the laptop's own photos meet SC-003, and an uncached photo is ready to edit within 2 seconds.
+- **SC-018**: Cataloging 1,000 laptop photos sends at most 100 MB to the server. Opening, editing and exporting one of them sends at most 100 KB.
+- **SC-019**: With the connection cut at random points during 1,000 changes, every change reaches the server exactly once, or is reported as a conflict.
+
 ## Assumptions
 
 - All clients and agents belong to one user. Access is controlled by network isolation, not by Yeuta: anything that can reach the server has full access, including permanent file deletion.
 - The owner keeps backups of originals. The trash protects against mistakes, not against disk failure.
-- The server runs on the owner's own hardware and can read all RAW and exported files.
-- Clients need a connection to the server. Only an edit in progress survives a disconnect.
+- The server runs on the owner's own hardware and can read the RAW and exported files stored there. Files on a laptop are read only by that laptop.
+- Clients need a connection to the server. A desktop computer bridges slow connections and dropouts, but new searches wait while it is disconnected.
 - The external agent and its AI model are supplied by the owner. Yeuta neither runs nor pays for them.
 - Interactive editing needs a GPU on the client. Without one, editing works at reduced preview size and outside the SC-003 target.
-- Desktop targets Linux and macOS first, then Windows. Web targets current Chrome, Firefox and Safari on desktop-size screens.
+- Desktop targets Linux only. Web targets current Chrome, Firefox and Safari on desktop-size screens.
 - The owner will shoot the color target, lens and noise calibration frames for the reference set before Phases 4 and 6, and for any equipment added later.
 - A configured camera works only if the RAW decoder supports it.
 - The numeric targets above are proposed defaults. Only viewport rendering has an early measurement, recorded in the design.

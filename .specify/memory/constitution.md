@@ -14,6 +14,9 @@
 
 - `yeutad` MUST be the sole owner of PostgreSQL and all catalog mutations, serving desktop, web,
   and external MCP agents through one shared application use-case layer (`internal/app`).
+- On a desktop computer, `yeuta-local` MAY stand between its users and `yeutad`. It MUST forward every
+  catalog change to `yeutad`, MUST NOT decide conflicts itself or act as a second catalog, and MUST do
+  file work only on that computer's own files.
 - Every UI feature shipped in a release MUST have equivalent capability through MCP, verified by a
   passing test that achieves the same result through MCP alone.
 
@@ -44,7 +47,7 @@
 
 ## Architectural & Technical Constraints
 
-- **Go binaries without cgo**: `cmd/yeutad` and `cmd/yeuta` MUST build without cgo. Native RAW
+- **Go binaries without cgo**: `cmd/yeutad`, `cmd/yeuta-local` and `cmd/yeuta` MUST build without cgo. Native RAW
   decoding, HDR merging, ONNX inference, and native image encoding MUST run in the isolated
   `yeuta-worker` helper process over stdio/files. Pure-Go encoders MAY run in `yeutad` for
   thumbnails and previews; exports MUST be encoded by the worker.
@@ -79,4 +82,4 @@
 - Every specification, plan, task list, and independent review MUST check compliance with this
   constitution; any exception MUST be justified in writing and approved by a human.
 
-**Version**: 2.0.0 | **Ratified**: 2026-12-18 | **Last Amended**: 2026-12-18
+**Version**: 2.1.0 | **Ratified**: 2026-12-18 | **Last Amended**: 2026-12-18

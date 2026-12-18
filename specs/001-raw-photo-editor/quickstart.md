@@ -43,6 +43,18 @@ Use only temporary copies of photos. Every E2E run compares original checksums b
 5. From MCP: search, preview, apply, preview, export, poll the job. **Expect** a full-resolution JPEG and an unchanged original.
 6. Kill the worker, then `yeutad`, during an export. **Expect** the job to finish after restart with no partial file.
 
+### Travel
+
+Run `yeutad` and `yeuta-local` with separate temporary folders, joined by a test proxy that limits the connection to 1 Mbit/s with 200 ms of delay.
+
+1. Copy 1,000 ARW files into the laptop folder and rate some at once. **Expect** them in the catalog, the ratings on the server before the thumbnails, and at most 100 MB sent.
+2. Open, edit, zoom to 1:1 and export one. **Expect** full quality, a file on the laptop, and at most 100 KB sent.
+3. Cut the connection, rate 100 photos, restart `yeuta-local`, then reconnect. **Expect** every change on the server once. Repeat with one photo edited on the server meanwhile. **Expect** a conflict to resolve.
+4. Open a server-only photo. **Expect** editing from the 512 px step, and loading to stop after moving to another photo.
+5. Connect an MCP client to the laptop address. **Expect** the same results as the server for search and edits, rendering and export on the laptop, and the current selection reported.
+6. Copy the folder to a watched server folder, pausing the copy midway. **Expect** no duplicate photos, all edits attached, "On server" only when complete, and the `location` filter listing what is left. Delete the laptop files. **Expect** the photos to open from the server.
+7. From another machine, connect to the laptop address, and ask the server to delete a laptop file. **Expect** both refused.
+
 ## Phase 3: Organize and clean up
 
 1. Auto-stack bursts, change a cover, split and unstack. **Expect** ratings, edits and files unchanged.

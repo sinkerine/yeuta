@@ -47,6 +47,8 @@ Both accept `dry_run`, which returns the number of photos and files, total size,
 
 ## Both actions
 
+- Source and destination must be on the same computer. Files are copied between computers over SMB, and Yeuta recognizes them ([local-service.md](./local-service.md)).
+- On a desktop computer, `yeuta-local` moves the files and the server updates the catalog. While disconnected, moves, renames and deletions of files are refused.
 - File contents and modification times are kept. Nothing about a photo changes except its folder, path and file name.
 - Moving does not count as importing, and the destination does not need to be watched.
 - The order is: record the intent with both paths, move or copy, update the catalog and emit the change in one transaction, then delete copied sources. `move_photos` does this for each original with its companions, `move_folder` for the whole folder. The watcher ignores paths with an open intent.

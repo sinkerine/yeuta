@@ -18,7 +18,9 @@ These are starting points chosen by judgment, not measurement. Each phase checks
 | 2 | Any export | Metadata | `all`, `custom`, `none` | `all` |
 | 2 | Any export | Metadata groups to remove, with `custom` | See below | None |
 | 2 | Any export | File name | Template | Original name |
-| 2 | Agent preview | Long edge, quality | Up to 2048 px, 1 to 100 | 1024 px, 85 |
+| 2 | Agent preview | Long edge, quality | Up to 2048 px, 1 to 100 | 1024 px, 85. On a laptop, server-only photos use the step already loaded ([local-service.md](./local-service.md)) |
+| 2 | Waiting changes | No answer from the server counts as failed after | Fixed | 10 s |
+| 2 | Waiting changes | Retry after | Fixed | 1, 2, 5, 10, then every 30 s |
 | 3 | Move photos | Include the whole stack | On, off | On |
 | 3 | Move photos | Name already taken | Distinct name, skip | Distinct name |
 | 3 | Move photos | Create a missing destination folder | On, off | Off |

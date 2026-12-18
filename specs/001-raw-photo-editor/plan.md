@@ -6,7 +6,7 @@
 
 ## Summary
 
-One Go server, `yeutad`, owns the PostgreSQL catalog and serves a shared mygo client on desktop and web, plus external agents over MCP. All three use the same use cases. Originals are never modified. Edits are stored as versioned parameters, drawn by a GPU shader in the viewport and by a matching Go engine on the server. A separate Go+cgo worker handles native decoding and encoding.
+One Go server, `yeutad`, owns the PostgreSQL catalog and serves a shared mygo client on desktop and web, plus external agents over MCP. All three use the same use cases. On a Linux desktop computer, `yeuta-local` sits in front of the server: it holds that computer's own photo files, does all work on them there, and buffers changes while the connection is slow or down. Originals are never modified. Edits are stored as versioned parameters, drawn by a GPU shader in the viewport and by a matching Go engine on the server. A separate Go+cgo worker handles native decoding and encoding.
 
 The architecture is design.md with five corrections from [research.md](./research.md#corrections-to-designmd). Those with the most effect on the build:
 
@@ -18,19 +18,19 @@ The architecture is design.md with five corrections from [research.md](./researc
 
 **Language/Version**: Go 1.27.x (with cgo and a C++ shim for the isolated worker)
 
-**Primary Dependencies**: mygo at `803ebee`, MCP Go SDK 1.9.1, pgx 5, goose 3, fsnotify; LibRaw 0.22.x and libjpeg-turbo in the worker
+**Primary Dependencies**: mygo at `803ebee`, MCP Go SDK 1.9.1, pgx 5, goose 3, fsnotify, `modernc.org/sqlite` (pure Go) for the local buffer; LibRaw 0.22.x and libjpeg-turbo in the worker
 
-**Storage**: PostgreSQL 18; originals, trash, exports and a rebuildable cache on server disks
+**Storage**: PostgreSQL 18, the only catalog; SQLite on desktop computers for cached rows and waiting changes; originals, trash, exports and a rebuildable cache on server disks
 
 **Testing**: `go test` with real PostgreSQL, mygo `ui.Tester`, Chromium and Firefox, a standard MCP client
 
-**Target Platform**: Linux server; Linux and macOS desktop, then Windows; current Chrome, Firefox and Safari
+**Target Platform**: Linux server; Linux desktop only; current Chrome, Firefox and Safari
 
 **Project Type**: Server, shared desktop/web client and native helper process
 
-**Performance Goals**: SC-001 to SC-005, SC-011 and SC-013 to SC-015 in the spec
+**Performance Goals**: SC-001 to SC-005, SC-011, SC-013 to SC-015 and SC-017 to SC-019 in the spec
 
-**Constraints**: No cgo in `cmd/yeutad` or `cmd/yeuta` (cgo isolated to `cmd/yeuta-worker`); one catalog writer process; no credentials; wasm is single-threaded with a 4 GB address space
+**Constraints**: No cgo in `cmd/yeutad`, `cmd/yeuta-local` or `cmd/yeuta` (cgo isolated to `cmd/yeuta-worker`); one catalog writer process; no credentials; wasm is single-threaded with a 4 GB address space
 
 **Scale/Scope**: One owner, several clients, 100,000 photos, high-resolution RAW files, six phases
 
@@ -43,7 +43,7 @@ Checked before research and again after design. No violations.
 | Principle | Status | How the plan meets it |
 |-----------|--------|-----------------------|
 | I. Originals and file lifecycle | Pass | Separate, recorded use cases for move, remove, delete, restore and empty. No code that moves originals before Phase 3. Append-only history with `base_revision` |
-| II. Server authority and parity | Pass | One table maps every use case to its route and tool, and a test enforces it |
+| II. Server authority and parity | Pass | One table maps every use case to its route and tool, and a test enforces it on both MCP addresses. `yeuta-local` forwards catalog changes and never stores a catalog of its own. The owner approved amendment 2.1.0 on 2026-12-18 |
 | III. Independent roles | Pass | Milestones are sequential. Inside one, up to three executors work in separate worktrees on lanes that do not overlap, and one executor integrates them. Verification and review run on frozen, integrated source |
 | IV. Evidence | Pass, continues in tasks.md | Each milestone has an exit check. tasks.md must map every criterion in all six phases |
 | V. Human approval | Pending by design | Spec, plan and tasks need approval before implementation. E2E resources are approved, see below |
@@ -73,6 +73,7 @@ specs/001-raw-photo-editor/
 │   ├── bracket-detection.md
 │   ├── defaults.md          # Defaults for every feature
 │   ├── looks.md             # Built-in looks
+│   ├── local-service.md     # yeuta-local, waiting changes, relinking
 │   ├── worker-protocol.md
 │   └── configuration.md     # Server and equipment files
 └── tasks.md                 # Created by /speckit.tasks
@@ -83,7 +84,8 @@ specs/001-raw-photo-editor/
 ```text
 cmd/
 ├── yeutad/              # Server (no cgo)
-├── yeuta/               # Desktop and js/wasm client, web drop listener (no cgo)
+├── yeuta-local/         # Desktop service: local files, buffer, local MCP (no cgo)
+├── yeuta/               # Linux desktop and js/wasm client, web drop listener (no cgo)
 └── yeuta-worker/        # Isolated native worker (Go + cgo)
 internal/
 ├── app/                 # Use cases; the only entry point for handlers
@@ -93,6 +95,8 @@ internal/
 ├── storage/             # Root-confined file access, cache, atomic writes
 ├── httpapi/             # Routes, SSE, uploads, Host and Origin checks
 ├── mcpserver/           # Tools
+├── host/                # What file work needs from the catalog, so it runs on any computer
+├── local/               # yeuta-local: buffer, forwarding, local files, local MCP
 ├── jobs/                # Queue and worker supervision
 └── worker/              # cgo bindings and C++ shim (LibRaw, codecs, ONNX Runtime)
 api/                     # Request, result and filter types shared with the client
@@ -101,10 +105,11 @@ client/                  # API client
 ui/                      # mygo views
 equipment/               # Shipped reference profiles
 tests/                   # parity, e2e, render and bench
+packaging/               # systemd user service for yeuta-local
 flake.nix, justfile, AGENTS.md
 ```
 
-**Structure Decision**: design section 3, plus two packages. `api/` lets `client/` share types without importing server packages into wasm. `internal/storage/` gives path confinement a single implementation. Tests for one package sit beside it; `tests/` holds only tests across packages.
+**Structure Decision**: design section 3, plus four packages. `internal/host/` and `internal/local/` let the same file code run on the server and on a laptop. `api/` lets `client/` share types without importing server packages into wasm. `internal/storage/` gives path confinement a single implementation. Tests for one package sit beside it; `tests/` holds only tests across packages.
 
 ## Milestones
 
@@ -119,7 +124,8 @@ Milestones run in order. Each ends with verification on frozen source. Steps and
 | **M1.4 Library UI** | Grid, filter bar, selection, culling, web and desktop drop | SC-005, SC-015, Phase 1 scenarios |
 | **M2.1 Decode and render** | Worker, proxy, Go engine, shader viewport | SC-003, SC-004, SC-006 |
 | **M2.2 Edit** | Light, crop, histogram, history, conflicts, copying | SC-009, one history entry per drag |
-| **M2.3 Detail and export** | 1:1 tiles, sharpening, noise reduction, jobs, JPEG | SC-008, SC-014, interrupted exports. **MVP** |
+| **M2.3 Detail and export** | 1:1 tiles, sharpening, noise reduction, jobs, JPEG | SC-008, SC-014, interrupted exports |
+| **M2.4 Travel** | `yeuta-local`, laptop folders, waiting changes, relinking after SMB, laptop agent | SC-017, SC-018, SC-019. **MVP** |
 | **M3.1 Stacks** | Stacks, auto-stack, drag and drop, custom order | SC-011 |
 | **M3.2 Clean up** | Moving files, removal, trash, restore, emptying, similar photos | Interruption at every step, SC-007 |
 | **M4 Color** | Profiles, lens correction, looks, color, curve | SC-010, old edits unchanged |
@@ -135,6 +141,7 @@ M4, M5 and M6 can be reordered, as long as M5 follows M3.2. SC-007 and SC-016 ar
 | M1.4 | S1 passed, since the gesture result decides how the grid is built |
 | M2.1 | S2 and S3 passed, with real ARW files |
 | First E2E run | Declaration below in the root `AGENTS.md`, checked with `agent-job estimates` |
+| M2.4 | `yeuta-travel` declaration below in the root `AGENTS.md` |
 | M3.2 | Originals backed up outside Yeuta's reach; tests use temporary libraries only |
 | M4 | Color target and lens grid shots |
 | M5 | M3.2 finished. Copies of real brackets in `YEUTA_SAMPLES`; the reference configuration lists them |
@@ -157,12 +164,23 @@ Approved by the owner on 2026-12-18. M0 adds this declaration to the root `AGENT
 - **Not included**: performance targets and GPU checks run separately with nothing else running.
 - The memory figure is an estimate. Compare it with the first run, and ask the owner before raising any limit.
 
+**Travel**, approved by the owner on 2026-12-18 and added to `AGENTS.md` in M2.4: the travel journey adds `yeuta-local` and a second RAW worker, so it needs its own declaration. It uses no browser, limits the connection with a proxy inside the test, and runs one test worker.
+
+```qex-e2e yeuta-travel
+{
+  "resources": { "cpu": 4, "mem": "8GiB" },
+  "timeout": "45m"
+}
+```
+
 ## Main Risks
 
 | Risk | Response |
 |------|----------|
 | mygo is a beta and its API changes | Exact pin; only `ui/` and `cmd/yeuta/` import it; upgrade as separate work |
 | Viewport misses SC-003 on Firefox, Safari or integrated GPUs | S2 before Phase 2. A failed target goes to the owner with the fallbacks in R10 |
+| Waiting changes are lost, repeated or reordered | Change IDs recorded by the server in the same transaction, and tests that cut the connection at every step |
+| Laptop files deleted before the server has them | Shown as missing, never as deleted. "On server" appears only after the whole file was compared |
 | Grid gestures conflict | S1; otherwise handle reordering through the cell drag |
 | Go and shader engines drift apart | Comparison tests for every engine version on each change |
 | Moving or deletion loses data | Intent record, rename without overwriting, verified copy between filesystems, root confinement and interruption tests |

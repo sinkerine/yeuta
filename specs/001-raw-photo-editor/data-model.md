@@ -2,7 +2,7 @@
 
 **Plan**: [plan.md](./plan.md) | **Reasons**: [research.md](./research.md)
 
-PostgreSQL 18. IDs are `bigint` identities. Times are `timestamptz`. A table or column is added by the phase shown, not earlier.
+PostgreSQL 18. IDs are `bigint` identities. Desktop computers reserve blocks of photo and operation IDs from the same sequences. Times are `timestamptz`. A table or column is added by the phase shown, not earlier.
 
 ## Photos and files
 
@@ -31,11 +31,16 @@ PostgreSQL 18. IDs are `bigint` identities. Times are `timestamptz`. A table or 
 
 ### photo_files (Phase 1)
 
-`id`, `photo_id`, `root_id`, `rel_path`, `file_name`, `size`, `mtime`, `available`, `last_seen_at`; `trash_path`, `reappeared_at` (P3). Unique on `(root_id, rel_path)`. A photo is missing when none of its files is available.
+`id`, `photo_id`, `root_id`, `rel_path`, `file_name`, `size`, `mtime`, `available`, `last_seen_at`; `trash_path`, `reappeared_at` (P3). Unique on `(root_id, rel_path)`. A photo is missing when none of its files is available. A file on a desktop computer counts as available until that computer reports it gone, even while it is switched off.
+
+### computers, applied_changes (Phase 1)
+
+- Computer: `id` (UUID), `name`, `kind` (`server`, `desktop`), `version`, `last_seen_at`. Phase 1 has only the server; desktop computers register from M2.4.
+- Applied change: `change_id` (UUID, key), `computer_id`, `result`, `created_at`. Written in the same transaction as the change, so sending it again returns the first result. Deleted once the sender confirms it has the result.
 
 ### library_roots, watched_folders (Phase 1)
 
-- Root: `id`, `name`, `path`, `read_only`, `is_upload_target`. Defined in server configuration and mirrored here. Clients cannot add roots.
+- Root: `id`, `computer_id`, `name` (unique across computers), `path`, `read_only`, `is_upload_target`. Defined in the configuration of the computer that has it and mirrored here. Clients and agents cannot add roots.
 - Watched folder: `root_id`, `rel_path`, `enabled`, `last_scan_at`, `last_error`.
 
 ### photo_sources (Phase 5)
@@ -57,6 +62,15 @@ Files are stored in `data_dir`, not the cache, because hand-edited masks cannot 
 ### bracket_settings (Phase 5)
 
 One row of saved defaults, shared by all clients. Fields and ranges: [contracts/bracket-detection.md](./contracts/bracket-detection.md).
+
+### Local buffer (SQLite on each desktop computer, M2.4)
+
+Not a catalog. Everything except `changes` and `file_intents` can be deleted and loaded again.
+
+- **changes**: `seq`, `change_id`, `use_case`, `payload`, `base_revision`, `state` (`waiting`, `conflict`, `rejected`), `attempts`, `created_at`. Removed when the server confirms.
+- **cached rows**: photos, edits, collections and the last result lists shown, with the server revision.
+- **file_intents**: open file operations on this computer, as in [contracts/moving.md](./contracts/moving.md).
+- **assets**: where cached thumbnails, proxies and calibration files are.
 
 ## Organization
 
@@ -110,6 +124,8 @@ When a trashed photo's content reappears in a watched folder, ingest sets `reapp
 | Ratings, flags, labels and tags: last write wins | Field-level update |
 | Undo applies only where touched fields still equal `after` | [research R8](./research.md#r8-undo) |
 | Deletion needs each photo's current `revision`, size and mtime | Use case in `internal/app`, FR-019 |
+| A waiting change is applied once, and in order for each computer | `applied_changes`, FR-069 |
+| File work runs only on the computer that has the file | Root's `computer_id`, FR-068, FR-072 |
 | Every write emits a change event in its transaction | `NOTIFY` |
 | A folder move changes the paths of every file row below it, including removed, trashed and missing photos, and of `watched_folders`, `auto_run_folders`, folders kept indexed and folder sources in saved filters, in one transaction | [contracts/moving.md](./contracts/moving.md), FR-065 |
 | Companion files are found on disk by base name when needed and are not cataloged. Their old and new paths are kept in the operation item | FR-066 |

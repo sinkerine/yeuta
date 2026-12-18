@@ -31,7 +31,7 @@ mygo facts were checked against [egoist/mygo](https://github.com/egoist/mygo) at
 
 - `yeutad` is the only process that connects to PostgreSQL. Validation and conflict checks live in one place.
 - `yeutad` also serves the web build, so web needs no separate service or CORS setup.
-- A local-only setup runs `yeutad` and PostgreSQL on the desktop machine. There is no second, embedded storage mode.
+- Desktop computers run `yeuta-local`, which the desktop app and local agents talk to. It keeps a SQLite buffer, not a second catalog. See [contracts/local-service.md](./contracts/local-service.md).
 
 ## 3. Code layout
 
@@ -137,7 +137,7 @@ Profiles are files in a server configuration directory, one per camera or lens. 
 - The worker decodes ARW through LibRaw. Its camera list must include the reference camera.
 - Ingest reads only EXIF and the embedded JPEG, in Go.
 - Opening a photo creates a linear proxy with a 2048 px long edge. Intermediate math is float32. The proxy is stored and sent as 16-bit integers with a square-root encoding, split into high and low bytes for the shader: about 17 MB uncompressed at 2048 x 1365, or 4 MB at 1024 px.
-- The client shows the embedded preview first, then a 1024 px proxy, then 2048 px.
+- The client shows the embedded preview first, then proxies of 512, 1024 and 2048 px, stopping at the size the window needs.
 - For 1:1 view the server renders tiles from a cached full-resolution decode. Clients never download the full-resolution linear image.
 - Cache keys include content hash, decoder version, calibration version and size.
 
@@ -153,7 +153,7 @@ Scene-referred linear pipeline, in fixed order:
 
 | Where | Renderer | Parallelism |
 |-------|----------|-------------|
-| Desktop viewport | `ui/shader` on Metal, Direct3D 11 or Vulkan (Linux) | GPU |
+| Desktop viewport | `ui/shader` on Vulkan (Linux) | GPU |
 | Web viewport | Same shader on WebGL 2 | GPU |
 | 1:1 tiles, agent previews, export | `develop/` on the server | Goroutines over rows |
 | Client without a GPU | `develop/` at reduced size | Goroutines on desktop, none on web |

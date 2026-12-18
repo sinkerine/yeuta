@@ -34,6 +34,26 @@ path = "/srv/exports"
 
 Startup fails if roots, cache, data and export paths overlap, or if there is no upload target or more than one. All file access resolves symlinks and must stay inside its root.
 
+## Desktop computers: `~/.config/yeuta/local.toml`
+
+```toml
+server = "http://yeuta.example:8484"
+listen = "127.0.0.1:8485"
+name = "travel-laptop"
+
+[[roots]]
+name = "laptop"
+path = "/home/me/Pictures/yeuta"
+
+[[export_destinations]]
+name = "laptop-exports"
+path = "/home/me/Pictures/exports"
+```
+
+- `listen` must be a loopback address. Startup fails otherwise.
+- Root and destination names must not be used by another computer. The cache and the buffer are kept in the user's XDG cache and state directories.
+- Equipment profiles come from the server and are cached.
+
 ## Camera profile: `equipment/cameras/*.toml`
 
 ```toml

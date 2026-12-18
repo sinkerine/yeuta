@@ -6,7 +6,7 @@ Each row is one use case in `internal/app`. UI (through HTTP) and agents (throug
 |---|----------|------|--------|
 | 1 | `search_photos` | `POST /photos/search` | Filter, sort, page |
 | 1 | `get_filter_values` | `POST /photos/facets` | Remaining values with counts |
-| 1 | `get_photo` | `GET /photos/{id}` | Metadata, files, revisions |
+| 1 | `get_photo` | `GET /photos/{id}` | Metadata, files and the computers they are on, revisions |
 | 1 | `get_thumbnail` | `GET /photos/{id}/thumbnail` | Embedded preview image |
 | 1 | `update_photos` | `POST /photos/update` | Rating, flag, label, tags. Takes a target |
 | 1 | `set_lens_profile` | `POST /photos/lens-profile` | Override or clear. Takes a target |
@@ -53,6 +53,17 @@ Each row is one use case in `internal/app`. UI (through HTTP) and agents (throug
 | 6 | `denoise` | `POST /photos/denoise` | Starts a job. Takes a target |
 | 6 | `index_descriptions` | `POST /descriptions/index` | Index a target for description search, or choose folders to keep indexed |
 
+## On a desktop computer
+
+`yeuta-local` offers every row above at its own address, from M2.4 on, and these in addition. See [local-service.md](./local-service.md).
+
+| P | MCP tool | HTTP | Effect |
+|---|----------|------|--------|
+| 2 | `get_app_state` | `GET /app/state` | Selected and open photos, current folder and filter |
+| 2 | `show_in_app` | `POST /app/show` | Open one photo, or show a target in the grid |
+| 2 | `list_waiting_changes` | `GET /changes` | Changes the server has not confirmed, and conflicts |
+| 2 | `resolve_change` | `POST /changes/{id}/resolve` | Keep mine on top of the current state, or discard |
+
 Phase 6 text search is a `description` field in `search_photos`.
 
 "Takes a target" means explicit photos or a folder, as defined in [targets.md](./targets.md). A target is always required.
@@ -65,12 +76,13 @@ These deliver bytes or events. They are not use cases and need no tool.
 |---|-------|---------|
 | 1 | `GET /events` | SSE |
 | 1 | `PUT /uploads/{token}` | Raw file body, one file per request. Also used by agents after `create_upload` |
-| 2 | `GET /photos/{id}/proxy?edge=1024\|2048&crop=` | Linear proxy |
+| 2 | `GET /photos/{id}/proxy?edge=512\|1024\|2048&crop=` | Linear proxy |
 | 2 | `POST /photos/{id}/tile` | 1:1 tile for given params |
 
 ## Requests and results
 
-- Every write carries `client_name`. UI writes also carry `client_id` and may carry `operation_id` to continue a batch.
+- Every write carries `client_name`, and may carry a `change_id` (UUID). Sending the same `change_id` again returns the first result and changes nothing. UI writes also carry `client_id` and may carry `operation_id` to continue a batch.
+- On a desktop computer, a write may return `{status: "waiting", change_id}` when the server has not answered.
 - MCP writes are recorded with source `mcp`.
 - Batch results: `{operation_id, applied, skipped, failed, items: [{photo_id, status, reason}]}`.
 - `search_photos` pages for agents (default 50, at most 500). The HTTP form can return the full ordered ID list.
@@ -88,7 +100,7 @@ HTTP: `{"error": {"code", "message", "details"}}`. MCP: a tool error with the sa
 | `forbidden_origin` | 403 | Host or Origin refused |
 | `not_found` | 404 | |
 | `conflict` | 409 | `details.current` holds the current state and revision |
-| `unavailable` | 409 | Original missing, no profile, read-only root |
+| `unavailable` | 409 | Original missing, no profile, read-only root, or the file is on another computer, which is named |
 | `too_many` | 413 | Over the batch limit |
 | `storage_full` | 507 | No partial file remains |
 
