@@ -186,6 +186,19 @@ Throwaway code in scratch. Results are recorded here.
 | S2 Viewport | Frame time, input-to-display time and color difference from the Go engine on an NVIDIA computer; histogram at 256 px | SC-003 |
 | S3 Decode | Which of the reference camera's compression modes decode, and how fast? | Lossless L and uncompressed decode at full size; 2048 px proxy within 2 s |
 
+### Result S1
+
+- **Grid — FAIL with built-in `Reorder`.** On Linux under Xvfb, Chromium, and Firefox, the built-in reorder worked alone but took the cell box-selection gesture. Installing `DragFrom` on the same cell replaced the reorder source. **Plan fallback — PASS in the spike:** one cell `DragFrom` reordered in the grid or dropped on a separate target; box selection, scrolling and Escape worked without committing another action.
+- **R5 — FAIL as written.** Capture got the browser `File` objects before mygo read them and matched both targets, but stopping `drop` left the highlight active. Dispatching a separate `dragleave` cleared it and restored the next hover on both browsers. The 17-byte control confirmed mygo's own `arrayBuffer()` read and Go-side file bytes (C2); retention of 16 drops was checked in source.
+- **Large drop — PASS for the tested input.** With the separate leave event, both browsers uploaded five generated files totaling 5.5 GB, one `fetch` per file, with matching byte counts and SHA-256. Peak wasm linear memory was 11 MiB on Chromium and 23.31 MiB on Firefox; sampled peak summed browser RSS was 485.4 and 666.1 MiB, respectively. Chromium used trusted protocol-generated file drags; Firefox used synthetic DOM events carrying disk-backed `File` objects. Neither established a physical file-manager drop. The executor report and raw traces are in the M0 evidence directory. The owner decides how to proceed at T010.
+
+### Result S2
+
+- **Viewport timing — PASS at the measured boundaries; physical input-to-display — INCONCLUSIVE.** On the RTX 2060 SUPER, with 500 adjustments per edit class per setting, the highest class p95 without/with a histogram on every adjustment was 3.99/18.25 ms on Linux (Vulkan frame handoff and fence), 28.80/61.90 ms on Chromium and 29.00/45.00 ms on Firefox (next animation-frame callback after WebGL rendering). These meet the 33/100 ms budgets at those boundaries, but used generated adjustments and virtual displays; they did not measure OS input, compositor presentation or scan-out.
+- **NVIDIA use — PASS on all three clients.** Linux used Vulkan on Xvfb; Chromium used WebGL 2 through ANGLE/Vulkan on Xvfb; Firefox used WebGL 2 on a headless Weston Wayland display. Firefox on Xvfb used llvmpipe and does not count. Each accelerated client uploaded two RGBA8 byte planes for the 2048 × 1366 linear RAW proxy (21.34 MiB total). The measured texture setup and submission took 14.97/23.20/21.00 ms, respectively, excluding isolated GPU transfer completion.
+- **256 px histogram — PASS at the measured boundaries.** Synchronous Go recomputation on every adjustment cost up to 14.57/37.00/32.00 ms at p95 across the edit classes on Linux/Chromium/Firefox. It reduced update cadence even where latency met the budget; retain the planned less-frequent histogram.
+- **Color agreement — PASS for the spike math.** Five reference edits against the matching Go engine each stayed below 0.262 mean and 0.653 p99 ΔE2000 on every client (SC-006: 1 and 2). This tests the 8-bit viewport output before JPEG compression, not a production camera profile or export. Raw timing, renderer, load, and color evidence are in the M0 S2 evidence directory. T010 owns the remaining gate decision.
+
 Phase 1 can start without S2 and S3.
 
 **Samples for S3**: the two public files from the reference camera in R21, one for each RAW mode in R14. Other modes are documented as untested.
@@ -194,3 +207,10 @@ Two facts from the checked files affect the decoder and ingest:
 
 - Lossless compressed ARW files store a padded, tiled container around a smaller image. Use the image size, not the container size.
 - A file can have a 16:9 embedded JPEG beside a full-height RAW. The preview can therefore show less than the RAW.
+
+### Result S3
+
+- **Full-size decode — PASS on both public fixtures.** LibRaw 0.22.3 through C++/Go cgo produced 7028 × 4688 linear camera RGB for both. The lossless L container is 7168 × 5120; the uncompressed container is 7040 × 4688. Both had black/white levels of 512/16383 before processing; after black subtraction and undoing demosaic white balance, all 9163 checked CFA sites per file agreed within one RAW code value. Both rendered plausible images.
+- **2048 px proxy — PASS with half-size decode; full AHD first — FAIL for lossless L.** On the shared CPU host with four OpenMP threads and 20 warm runs per file per method, half-size warm p95/max were 0.873/0.901 s (lossless L) and 0.372/0.372 s (uncompressed). Full AHD warm p95/max were 2.090/2.106 s and 1.635/1.643 s, respectively. First timed full runs were 2.083 s and 1.509 s with uncontrolled page cache. The proxy was available in memory; no encoding or transfer was measured.
+- **Embedded previews — PASS.** Both files contained three JPEGs: 160 × 120, 1616 × 1080 and 7008 × 4672. The smallest is 4:3; the other two are approximately 3:2, like the decoded RAW. Neither file contained a 16:9 preview.
+- **Truncation — FAIL.** All six truncated copies returned without crashing, but lossless L truncated to 50% or 90% decoded with no LibRaw error (including its data-error callback) and yielded incomplete output. The other four copies returned I/O errors. Timing, previews, and the truncation logs are in the M0 S3 evidence directory; the owner decides how to proceed at T010.
