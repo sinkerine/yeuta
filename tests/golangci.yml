@@ -1,0 +1,10 @@
+version: "2"
+run:
+  relative-path-mode: gomod
+linters:
+  exclusions:
+    rules:
+      # The existing fixture generator encodes fixed-width values into a bytes.Buffer.
+      - path: '^tests/fixtures/gen/chart/main\.go$'
+        linters: [errcheck]
+        source: '^\s*binary\.Write\(&dir, le,'

@@ -1,0 +1,8 @@
+# Local configuration and build output
+private.toml
+/bin/
+/result
+/result-*
+*.test
+*.wasm
+/coverage.out
