@@ -1,50 +1,77 @@
-# [PROJECT_NAME] Constitution
-<!-- Example: Spec Constitution, TaskFlow Constitution, etc. -->
+# Yeuta Constitution
 
 ## Core Principles
 
-### [PRINCIPLE_1_NAME]
-<!-- Example: I. Library-First -->
-[PRINCIPLE_1_DESCRIPTION]
-<!-- Example: Every feature starts as a standalone library; Libraries must be self-contained, independently testable, documented; Clear purpose required - no organizational-only libraries -->
+### I. Non-Destructive Originals & Explicit File Lifecycle
 
-### [PRINCIPLE_2_NAME]
-<!-- Example: II. CLI Interface -->
-[PRINCIPLE_2_DESCRIPTION]
-<!-- Example: Every library exposes functionality via CLI; Text in/out protocol: stdin/args → stdout, errors → stderr; Support JSON + human-readable formats -->
+- Original RAW and source files MUST never be modified in place.
+- Catalog removal, file deletion to trash, restore, and emptying the trash MUST remain separate,
+  explicit, audited actions; none of them MAY run automatically.
+- Every edit MUST be stored as versioned parameters with optimistic concurrency (`base_revision`)
+  and append-only edit history; reverting MUST append a new revision rather than rewriting history.
 
-### [PRINCIPLE_3_NAME]
-<!-- Example: III. Test-First (NON-NEGOTIABLE) -->
-[PRINCIPLE_3_DESCRIPTION]
-<!-- Example: TDD mandatory: Tests written → User approved → Tests fail → Then implement; Red-Green-Refactor cycle strictly enforced -->
+### II. Single Server Authority & UI-MCP Parity
 
-### [PRINCIPLE_4_NAME]
-<!-- Example: IV. Integration Testing -->
-[PRINCIPLE_4_DESCRIPTION]
-<!-- Example: Focus areas requiring integration tests: New library contract tests, Contract changes, Inter-service communication, Shared schemas -->
+- `yeutad` MUST be the sole owner of PostgreSQL and all catalog mutations, serving desktop, web,
+  and external MCP agents through one shared application use-case layer (`internal/app`).
+- Every UI feature shipped in a release MUST have equivalent capability through MCP, verified by a
+  passing test that achieves the same result through MCP alone.
 
-### [PRINCIPLE_5_NAME]
-<!-- Example: V. Observability, VI. Versioning & Breaking Changes, VII. Simplicity -->
-[PRINCIPLE_5_DESCRIPTION]
-<!-- Example: Text I/O ensures debuggability; Structured logging required; Or: MAJOR.MINOR.BUILD format; Or: Start simple, YAGNI principles -->
+### III. Independent Roles (NON-NEGOTIABLE)
 
-## [SECTION_2_NAME]
-<!-- Example: Additional Constraints, Security Requirements, Performance Standards, etc. -->
+- The orchestrator MUST NOT edit product code, tests or harnesses.
+- One executor MUST be the only source writer. Writing tasks MUST NOT run in parallel.
+- Verification and review MUST use separate fresh-context agents that did not write the change.
+- Source and HEAD MUST stay frozen while a verifier or reviewer reads them.
 
-[SECTION_2_CONTENT]
-<!-- Example: Technology stack requirements, compliance standards, deployment policies, etc. -->
+### IV. Evidence-Gated Acceptance
 
-## [SECTION_3_NAME]
-<!-- Example: Development Workflow, Review Process, Quality Gates, etc. -->
+- Every acceptance criterion MUST map to a test or check in tasks.md.
+- Behavior changes MUST have a test that fails before the change and passes after it.
+- Each milestone in tasks.md MUST end with verification, and the feature MUST end with independent
+  review.
+- Each review scope MUST have at most three review rounds. Confirmed Critical or Important
+  findings block acceptance.
 
-[SECTION_3_CONTENT]
-<!-- Example: Code review requirements, testing gates, deployment approval process, etc. -->
+### V. Human Approval
+
+- Implementation MUST NOT start before a human approves the spec, plan and tasks.
+- New E2E resource costs MUST be approved by a human before execution.
+
+## Architectural & Technical Constraints
+
+- **Go binaries without cgo**: `cmd/yeutad` and `cmd/yeuta` MUST build without cgo. Native RAW
+  decoding, HDR merging, ONNX inference, and image encoding MUST run in the isolated `yeuta-worker`
+  helper process over stdio/files.
+- **Framework isolation**: Only `ui/` and `cmd/yeuta/` MAY import `mygo`. The `develop/` package
+  MUST perform no I/O and MUST NOT import `mygo`, so server, desktop, and `js/wasm` share identical
+  `EditParams`, constants, and shader sources.
+- **Rendering & profile stability**: Any rendering change that alters pixel output MUST introduce a
+  new `engine_version` while keeping prior versions available for existing edits. Camera and lens
+  profiles MUST be configurable without a new software release.
+- **Trust boundary**: Access is controlled by network isolation rather than in-app logins or
+  per-client permission tiers. Because any reachable client or agent has full access, destructive
+  file actions MUST remain explicit, confirmed in the UI, and recorded in `operations`.
+
+## Development Workflow & Quality Gates
+
+- Features MUST follow the Spec Kit flow: specification (`/speckit.specify`), architecture and
+  implementation plan (`/speckit.plan`), task breakdown (`/speckit.tasks`), explicit human approval,
+  and role-dispatched implementation (`/speckit.implement`).
+- During `/speckit.implement`, work MUST execute through the `e2e-roles` preset roles (Executor,
+  Verifier, Reviewer) with run-directory briefs and evidence recorded before marking tasks complete.
+- Every milestone MUST pass verification on frozen source before moving on, and the completed
+  feature MUST pass independent review and final verification before acceptance.
+- The repository default branch is `main`.
 
 ## Governance
-<!-- Example: Constitution supersedes all other practices; Amendments require documentation, approval, migration plan -->
 
-[GOVERNANCE_RULES]
-<!-- Example: All PRs/reviews must verify compliance; Complexity must be justified; Use [GUIDANCE_FILE] for runtime development guidance -->
+- This constitution supersedes all other repository practices and guides.
+- Amendments require explicit human approval, documented rationale, and a semantic version bump:
+  - **MAJOR**: Backward-incompatible governance or principle removals or redefinitions.
+  - **MINOR**: New principles, sections, or materially expanded requirements.
+  - **PATCH**: Clarifications, wording improvements, or non-semantic refinements.
+- Every specification, plan, task list, and independent review MUST check compliance with this
+  constitution; any exception MUST be justified in writing and approved by a human.
 
-**Version**: [CONSTITUTION_VERSION] | **Ratified**: [RATIFICATION_DATE] | **Last Amended**: [LAST_AMENDED_DATE]
-<!-- Example: Version: 2.1.1 | Ratified: 2025-06-13 | Last Amended: 2025-07-16 -->
+**Version**: 1.0.0 | **Ratified**: 2026-12-18 | **Last Amended**: 2026-12-18
