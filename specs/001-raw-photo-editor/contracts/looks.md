@@ -1,6 +1,6 @@
 # Contract: Looks
 
-Phase 4. A look is a file in `equipment/looks/` made only from the fields below. Looks for a specific camera may also refer to a 3D LUT.
+Phase 4. A look is a file in `equipment/looks/` made only from the fields below.
 
 **These are original approximations of each brand's general character.** They are not the manufacturers' profiles, contain none of their data and do not match their cameras exactly. Values are starting points. The owner approves the final set from a contact sheet of portraits, landscapes, night and high-contrast scenes.
 

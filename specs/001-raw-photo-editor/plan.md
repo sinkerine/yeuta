@@ -47,7 +47,7 @@ Checked before research and again after design. No violations.
 | III. Independent roles | Pass | Milestones are sequential. Inside one, up to three executors work in separate worktrees on lanes that do not overlap, and one executor integrates them. Verification and review run on frozen, integrated source |
 | IV. Evidence | Pass, continues in tasks.md | Each milestone has an exit check. tasks.md must map every criterion in all six phases |
 | V. Human approval | Pending by design | Spec, plan and tasks need approval before implementation. E2E resources are approved, see below |
-| No cgo, worker isolation | Pass | Exports are encoded in the worker. Thumbnails and agent previews use Go's pure-Go JPEG encoder, as constitution 1.0.1 allows |
+| No cgo, worker isolation | Pass | Exports are encoded in the worker. Thumbnails and agent previews use Go's pure-Go JPEG encoder, as the constitution allows |
 | Framework isolation | Pass | Import check in `just check` |
 | Rendering stability | Pass | Engine and calibration versions are stored with each edit; old engines keep their reference images |
 | Trust boundary | Pass | Host and Origin checks on every route; destructive actions are explicit and recorded |
@@ -123,7 +123,7 @@ Milestones run in order. Each ends with verification on frozen source. Steps and
 | **M5 HDR and formats** | Bracket detection and its settings, merge, gain map, AVIF, JPEG XL, HDR viewport if possible | Story 9 |
 | **M6 AI** | Masks, denoise, description search | Story 10, no outbound traffic |
 
-M4, M5 and M6 can be reordered. SC-007 and SC-016 are checked at the end of every phase.
+M4, M5 and M6 can be reordered, as long as M5 follows M3.2. SC-007 and SC-016 are checked at the end of every phase.
 
 ### Entry gates
 
@@ -134,6 +134,7 @@ M4, M5 and M6 can be reordered. SC-007 and SC-016 are checked at the end of ever
 | First E2E run | Declaration below in the root `AGENTS.md`, checked with `agent-job estimates` |
 | M3.2 | Originals backed up outside Yeuta's reach; tests use temporary libraries only |
 | M4 | Color target and lens grid shots |
+| M5 | M3.2 finished. Copies of real brackets in `YEUTA_SAMPLES`; the reference configuration lists them |
 | M6 | Noise calibration frames and approved model licenses |
 
 ### E2E resources

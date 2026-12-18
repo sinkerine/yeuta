@@ -85,7 +85,7 @@ Checked against source: mygo `803ebee` (28 commits after `v1.0.0-beta.14`), MCP 
 ## R11. Image encoding
 
 - **Decision**: exports (JPEG, later AVIF, JPEG XL and gain maps) are encoded by the worker. Grid thumbnails and agent previews use Go's standard `image/jpeg`.
-- **Rationale**: constitution 1.0.1 isolates native encoding and allows pure-Go encoders for thumbnails and previews. The standard library encoder is pure Go and keeps Phase 1 free of the worker.
+- **Rationale**: the constitution isolates native encoding and allows pure-Go encoders for thumbnails and previews. The standard library encoder is pure Go and keeps Phase 1 free of the worker.
 - **Thumbnails**: 512 px long edge, made from the embedded preview, so the grid does not decode large previews in wasm.
 
 ## R12. Tests and E2E
@@ -100,16 +100,26 @@ These choices need inputs that do not exist yet. Each has a default and is decid
 | Phase | Default | Decided by |
 |-------|---------|------------|
 | 3 | 64-bit DCT perceptual hash of the preview; compare within time and camera buckets | Precision on a real burst set |
-| 4 | `dcamprof` dual-illuminant profile, Lensfun or ARW lens data, 33-point LUTs | Owner's calibration shots; SC-010 |
+| 4 | `dcamprof` dual-illuminant profile, Lensfun or ARW lens data, built-in looks made from parameters. Looks fitted to a camera maker's own styles are left out; the owner can add looks as files | Owner's calibration shots; SC-010 |
 | 5 | `libultrahdr`, `libavif`, `libjxl` in the worker | Round-trip tests. HDR viewport needs its own spike and is dropped from the phase if mygo has no path |
 | 6 | ONNX Runtime; SAM 2 and BiRefNet masks, NAFNet denoise, SigLIP with `pgvector` | License review of code and weights, then quality on real files |
 
 ## R14. Reference equipment
-  
-  - **Decision**: tests, targets and calibration use one reference camera and a few lenses, named in a private configuration file and not in this repository.
-  - Each lens is matched by its EXIF lens name. A lens used with a teleconverter gets its own profile, because the teleconverter changes the corrections.
-  
-  ## Spikes (milestone M0)
+
+- **Decision**: tests, targets and calibration use one reference camera and a few lenses, named in a private configuration file and not in this repository.
+- Each lens is matched by its EXIF lens name. A lens used with a teleconverter gets its own profile, because the teleconverter changes the corrections.
+
+## R15. Real brackets
+
+Measured on 2026-12-18 from the metadata of a real library.
+
+- Exposure bracketing is used often, mostly in continuous mode.
+- The ARW tags `ReleaseMode2`, `SequenceLength` and `SequenceImageNumber` identify continuous brackets. Most groups are complete, with 3 or 5 frames.
+- Most steps are 1.0 EV, then 0.7. The pause between frames is usually under 0.2 s.
+- ISO changes within about half of the complete groups, so detection without tags must allow it. Aperture never changes.
+- **Consequence**: automatic merging will run often. A merged file takes about 6 bytes per pixel before compression, so importing a bracket-heavy shoot needs disk space and background time. Merges run as background jobs and stop with a clear reason when the disk is full.
+
+## Spikes (milestone M0)
 
 Throwaway code in scratch. Results are recorded here.
 

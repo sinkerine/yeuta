@@ -8,6 +8,7 @@ allowed_hosts = ["127.0.0.1:8484", "localhost:8484"]
 allowed_origins = ["http://127.0.0.1:8484", "http://localhost:8484"]
 database_url_file = "/run/secrets/yeuta-db"
 cache_dir = "/var/cache/yeuta"
+data_dir = "/var/lib/yeuta" # masks and denoised data; back this up
 equipment_dir = "/etc/yeuta/equipment"
 
 [[roots]]
@@ -20,12 +21,16 @@ name = "uploads"
 path = "/srv/uploads"
 upload_target = true
 
+[ingest] # optional; ranges in defaults.md
+settle_seconds = 2
+rescan_minutes = 15
+
 [[export_destinations]]
 name = "default"
 path = "/srv/exports"
 ```
 
-Startup fails if roots, cache and export paths overlap, or if there is no upload target or more than one. All file access resolves symlinks and must stay inside its root.
+Startup fails if roots, cache, data and export paths overlap, or if there is no upload target or more than one. All file access resolves symlinks and must stay inside its root.
 
 ## Camera profile: `equipment/cameras/*.toml`
 

@@ -42,6 +42,18 @@ PostgreSQL 18. IDs are `bigint` identities. Times are `timestamptz`. A table or 
 
 `photo_id`, `source_photo_id`, `position`. Deleting a source keeps the derived photo.
 
+### hdr_merges (Phase 5)
+
+`id`, `source_key` (SHA-256 of the sorted source content hashes), `result_photo_id`, `operation_id`, `automatic`, `created_at`. `result_photo_id` is not a foreign key, so the record outlives a permanently deleted result. Automatic merging skips any `source_key` already recorded. A user or agent may still merge the same photos again on request.
+
+**Merged files**: a linear DNG with 16-bit floating-point samples, written to `yeuta-hdr/<year>/` in the upload root with a temporary name, then renamed. It becomes an ordinary photo with its own `photo_files` row and content hash, and is removed, trashed and restored like any other. It uses the camera and lens profiles of its sources.
+
+### derived_assets (Phase 6)
+
+`id`, `photo_id`, `kind` (`mask`, `denoise`), `model`, `model_version`, `params`, `checksum`, `path`, `created_at`. Immutable: changing a mask or denoise setting creates a new asset. Edits refer to assets by ID, so history and revert keep working. An asset is kept while any current or past edit refers to it, and is deleted with its photo when the trash is emptied.
+
+Files are stored in `data_dir`, not the cache, because hand-edited masks cannot be rebuilt. Back it up with the database.
+
 ### bracket_settings (Phase 5)
 
 One row of saved defaults, shared by all clients. Fields and ranges: [contracts/bracket-detection.md](./contracts/bracket-detection.md).
@@ -63,8 +75,8 @@ Parameter format: [contracts/edit-params.md](./contracts/edit-params.md).
 
 ## Operations (Phase 1)
 
-- **operations**: `id`, `type`, `source`, `client_id`, `client_name`, `state`, `created_at`.
-- **operation_items**: `operation_id`, `photo_id`, `before`, `after`, `result`, `reason`. `before` and `after` hold only touched fields. `photo_id` is not a foreign key, so the record survives permanent deletion; file paths are copied in for deletion types.
+- **operations**: `id`, `type`, `source` (`web`, `desktop`, `mcp`, `system`), `client_id`, `client_name`, `state`, `created_at`.
+- **operation_items**: `operation_id`, `photo_id`, `before`, `after`, `result`, `reason`. `before` and `after` hold only touched fields. `photo_id` is not a foreign key, so the record survives permanent deletion; file paths are copied in for deletion types. Clients undo their own operations, and any client may undo a `system` operation. Undoing an automatic merge removes the merged photo from the catalog and keeps its file.
 
 ## Jobs (Phase 1 for scans, Phase 2 for rendering)
 

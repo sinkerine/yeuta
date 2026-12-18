@@ -34,4 +34,4 @@
 - MCP, ARW and export formats are named in the spec because they are requested external interfaces, not implementation choices.
 - Technology decisions are in [design.md](../design.md).
 - "Feature meets measurable outcomes" means the outcomes are covered by requirements. Nothing is implemented or measured yet.
-- The project constitution is still the unfilled template, so no governance checks were applied.
+- Governance is checked in [plan.md](../plan.md#constitution-check) against the current constitution.

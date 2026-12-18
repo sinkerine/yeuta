@@ -16,7 +16,7 @@ For one photographer working from several clients. Camera bodies and lenses are 
 
 ### Phases
 
-Each phase ends with a usable release on web, desktop and MCP. Phases 1 and 2 together are the MVP: the first point where a shoot can go from card to finished JPEG. Phases 4, 5 and 6 depend on Phase 2 but not on each other, so their order can change.
+Each phase ends with a usable release on web, desktop and MCP. Phases 1 and 2 together are the MVP: the first point where a shoot can go from card to finished JPEG. Phases 4, 5 and 6 depend on Phase 2 but not on each other, so their order can change. Phase 5 also needs Phase 3, for stacking and for undoing automatic merges.
 
 | Phase | Usable result | Delivers |
 |-------|---------------|----------|
@@ -183,7 +183,7 @@ The photographer selects many photos with mouse or keyboard, then acts on all of
 
 ### User Story 8 - Calibrated color, lens correction and looks (Priority: P2)
 
-Photos open with color measured for their camera and with corrections for the attached lens. The photographer can apply looks and fine-tune color.
+Photos open with color measured for their camera and with corrections for the attached lens. The photographer can apply built-in looks and fine-tune color.
 
 **Why this priority**: It improves every photo, but the editor is usable with baseline color.
 
@@ -201,7 +201,7 @@ Photos open with color measured for their camera and with corrections for the at
 
 ### User Story 9 - Merge bracketed exposures to HDR (Priority: P3)
 
-The photographer selects a bracket, merges it into one editable HDR photo, and exports a file that shows extended range on HDR displays and looks correct on others.
+Brackets are merged into one editable HDR photo, automatically when the camera marked them or when the photographer selects them. The photographer then exports a file that shows extended range on HDR displays and looks correct on others.
 
 **Why this priority**: High value for some scenes, but not needed daily.
 
@@ -289,7 +289,7 @@ The photographer selects a subject, sky or person for local adjustments, denoise
 - **FR-045**: Every action that makes sense for several photos MUST work on the whole selection, subject to the rules for collapsed stacks.
 - **FR-046**: Users MUST be able to drag photos onto collections, tags, stacks and other photos (to stack them), reorder by dragging, and drop RAW files from the operating system to upload them.
 - **FR-047**: Every drag action MUST also be possible from a menu or the keyboard.
-- **FR-048**: Users and agents MUST be able to undo and redo their own batch and drag actions. Emptying the trash cannot be undone.
+- **FR-048**: Users and agents MUST be able to undo and redo their own batch and drag actions, and any action the system took automatically. Emptying the trash cannot be undone.
 
 **Equipment profiles**
 
@@ -336,7 +336,7 @@ The photographer selects a subject, sky or person for local adjustments, denoise
 - **FR-058**: System MUST ship a set of built-in looks styled after well-known camera brands, and let the owner add more through configuration. No look is applied by default.
 - **FR-052**: Users MUST be able to adjust vibrance, saturation, hue, saturation and luminance per color range, and a tone curve for all channels or each one.
 - **FR-024**: System MUST merge exposure brackets with alignment and deghosting into an editable photo.
-- **FR-056**: System MUST find likely exposure brackets in a chosen set of photos from capture time, exposure settings and, where available, the camera's bracketing metadata. Groups identified from camera metadata MUST be merged without confirmation by default, including after new photos are imported. Users and agents MUST be able to turn this off or extend it to all groups, and to review groups that were not merged. Automatic merging MUST NOT change the source files, ratings or edits, or merge the same group twice.
+- **FR-056**: System MUST find likely exposure brackets in a chosen set of photos from capture time, exposure settings and, where available, the camera's bracketing metadata. Complete groups identified from camera metadata MUST be merged without confirmation by default, including after new photos are imported. Users and agents MUST be able to turn this off or extend it to all groups, and to review groups that were not merged. Automatic merging MUST NOT change the source files, ratings or edits, or merge the same group twice.
 - **FR-057**: Users and agents MUST be able to configure bracket detection: the largest time gap, fewest and most frames, smallest exposure step and total range, which exposure settings may vary, and whether camera metadata is used. Every setting MUST have a default and a stated range.
 - **FR-025**: System MUST export AVIF, JPEG XL and gain-map HDR JPEG.
 - **FR-026**: System MUST identify visually similar photos for review, without deleting any.

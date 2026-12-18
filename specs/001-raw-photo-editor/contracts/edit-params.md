@@ -24,11 +24,12 @@ Versioned JSON, defined in `develop/` and shared by server, desktop and web. Unk
 | | `ranges`: hue, saturation, luminance for 8 colors | -100 to 100 | 0 | 4 |
 | `curve` | `rgb`, `red`, `green`, `blue`: 2 to 16 points | 0 to 1, x increasing | Identity | 4 |
 | `look` | `id`, `strength` | 0 to 100 | None, 100 | 4 |
-| `masks` | Mask references with local `tone`, `white_balance`, `color` | At most 4 in the viewport | None | 6 |
+| `denoise` | `asset_id`, with the `strength`, `detail` and `color_noise` it was made with | `derived_assets` of this photo | None | 6 |
+| `masks` | List of `asset_id`, `feather`, `invert` and local `tone`, `white_balance`, `color` | `derived_assets` of this photo; at most 4 in the viewport | None | 6 |
 
 - Rotation and flip are applied on top of the photo's EXIF orientation.
 - Defaults for features outside this table are in [defaults.md](./defaults.md). Built-in looks are in [looks.md](./looks.md).
-- Copying replaces whole groups. `geometry` is left out unless chosen.
+- Copying replaces whole groups. `geometry` is left out unless chosen. Copying `denoise` starts a job that denoises each target with the same settings. `masks` cannot be copied, because they belong to one image.
 - Saved edits store all fields explicitly, so a changed default does not change them.
 - A change to pixel output needs a new `engine_version`. Old versions stay in both the Go engine and the shader, with their reference images.
 - Edits from before Phase 4 keep their engine version and have no lens correction until upgraded.

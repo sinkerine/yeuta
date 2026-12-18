@@ -1,6 +1,6 @@
 # Architecture: Yeuta RAW Photo Library and Editor
 
-**Spec**: [spec.md](./spec.md) | **Status**: Draft, input to `/speckit.plan`
+**Spec**: [spec.md](./spec.md) | **Status**: Input to `/speckit.plan`. Where it differs from [research.md](./research.md), [data-model.md](./data-model.md) or [contracts/](./contracts/), those files apply. The full tool list is in [contracts/use-cases.md](./contracts/use-cases.md).
 
 mygo facts were checked against [egoist/mygo](https://github.com/egoist/mygo) at `803ebee` (2026-12-18).
 
@@ -140,7 +140,7 @@ Profiles are files in a server configuration directory, one per camera or lens. 
 - For 1:1 view the server renders tiles from a cached full-resolution decode. Clients never download the full-resolution linear image.
 - Cache keys include content hash, decoder version, calibration version and size.
 
-Phase 4 assets for the reference set: a dual-illuminant profile (`dcamprof` and a ColorChecker), 3D LUTs for looks, and lens data from Lensfun or the ARW's MakerNotes.
+Phase 4 assets for the reference set: a dual-illuminant profile (`dcamprof` and a ColorChecker), the built-in looks, and lens data from Lensfun or the ARW's MakerNotes.
 
 ## 6. Rendering
 
@@ -152,7 +152,7 @@ Scene-referred linear pipeline, in fixed order:
 
 | Where | Renderer | Parallelism |
 |-------|----------|-------------|
-| Desktop viewport | `ui/shader` on Metal, Direct3D 11 or OpenGL | GPU |
+| Desktop viewport | `ui/shader` on Metal, Direct3D 11 or Vulkan (Linux) | GPU |
 | Web viewport | Same shader on WebGL 2 | GPU |
 | 1:1 tiles, agent previews, export | `develop/` on the server | Goroutines over rows |
 | Client without a GPU | `develop/` at reduced size | Goroutines on desktop, none on web |
