@@ -34,7 +34,7 @@ The architecture is design.md with five corrections from [research.md](./researc
 
 **Scale/Scope**: One owner, several clients, 100,000 photos, high-resolution RAW files, six phases
 
-No item needs clarification. Choices for Phases 4 to 6 that depend on future calibration shots or license review have defaults and entry gates in [research R13](./research.md#r13-later-phases).
+No item needs clarification. Choices for Phases 4 to 6 that depend on calibration data or license review have defaults and entry gates in [research R13](./research.md#r13-later-phases).
 
 ## Constitution Check
 
@@ -107,7 +107,7 @@ ui/                      # mygo views
 equipment/               # Reference profiles and built-in looks
 tests/                   # parity, e2e, render and bench
 packaging/               # systemd user service for yeuta-local
-reference.example.toml   # Placeholder for the private test configuration
+private.example.toml     # Placeholder for the list of private values to keep out
 flake.nix, justfile, AGENTS.md, LICENSE (MIT)
 ```
 
@@ -141,13 +141,13 @@ M4, M5 and M6 can be reordered, as long as M5 follows M3.2. SC-007 and SC-016 ar
 | Before | Needs |
 |--------|-------|
 | M1.4 | S1 passed, since the gesture result decides how the grid is built |
-| M2.1 | S2 and S3 passed, with real ARW files |
+| M2.1 | S2 and S3 passed, with the public ARW files in [research R21](./research.md#r21-test-files) |
 | First E2E run, at the end of Phase 1 | Declaration below in the root `AGENTS.md`, checked with `agent-job estimates` |
 | M2.4 | `yeuta-travel` declaration below in the root `AGENTS.md` |
 | M3.2 | Originals backed up outside Yeuta's reach; tests use temporary libraries only |
-| M4 | Color target and lens grid shots |
-| M5 | M3.2 finished. Copies of real brackets in `YEUTA_SAMPLES`; the private test configuration lists them |
-| M6 | Noise calibration frames and approved model licenses |
+| M4 | Public color target in Git LFS with its license recorded (T122) |
+| M5 | M3.2 finished. Generated brackets and public stacks from R21 |
+| M6 | Approved model licenses |
 
 ### E2E resources
 
@@ -164,7 +164,7 @@ Approved by the owner on 2026-12-18. M0 adds this declaration to the root `AGENT
 
 - **Scope**: PostgreSQL, `yeutad`, the RAW worker from Phase 2, an MCP client, and Chromium then Firefox.
 - **Workers**: one test worker; one interactive and one background RAW decode.
-- **Data**: temporary libraries only, in scratch. Never the owner's photo folders directly.
+- **Data**: temporary libraries only, in scratch. Public and generated files only, never the owner's (FR-077).
 - **Not included**: performance targets and GPU checks run separately with nothing else running.
 - The memory figure is an estimate. Compare it with the first run, and ask the owner before raising any limit.
 
@@ -186,7 +186,7 @@ Approved by the owner on 2026-12-18. M0 adds this declaration to the root `AGENT
 | Waiting changes are lost, repeated or reordered | Change IDs recorded by the server in the same transaction, and tests that cut the connection at every step |
 | Laptop files deleted before the server has them | Shown as missing, never as deleted. "On server" appears only after the whole file was compared |
 | Viewport is slow or wrong on the AMD laptop, which no test covers | Standard Vulkan only, the same shader checked on a software Vulkan driver, a CPU fallback, and the owner's check on the laptop before accepting the MVP |
-| Private details reach the public repository | Paths, sample files and hosts live in an untracked file, and `just check` searches tracked files for them |
+| Private details reach the public repository | An untracked file lists private paths and hosts, and `just check` searches tracked files for them |
 | Grid gestures conflict | S1; otherwise handle reordering through the cell drag |
 | Go and shader engines drift apart | Comparison tests for every engine version on each change |
 | Moving or deletion loses data | Intent record, rename without overwriting, verified copy between filesystems, root confinement and interruption tests |

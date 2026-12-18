@@ -1,0 +1,18 @@
+{
+  "files": [
+    {
+      "path": "files/ilce-7cm2-uncompressed.arw",
+      "source": "https://raw.pixls.us/getfile.php/6865/nice/Sony%20-%20ILCE-7CM2%20-%2014bit%2014bit%20uncompressed%20(3:2).ARW",
+      "license": "CC0-1.0",
+      "sha256": "55de0ff9abbd11c2d166fdd8cfa99129ef8478f2895a65105253e6fcdfdba430",
+      "purpose": "Uncompressed 14-bit RAW from the reference camera"
+    },
+    {
+      "path": "files/ilce-7cm2-lossless-l.arw",
+      "source": "https://raw.pixls.us/getfile.php/6867/nice/Sony%20-%20ILCE-7CM2%20-%2014bit%20(4:3).ARW",
+      "license": "CC0-1.0",
+      "sha256": "342d893bd71fd050c273df181e3039d3f12d88947b0662de5de5325c84cc449b",
+      "purpose": "Lossless compressed L RAW from the reference camera"
+    }
+  ]
+}

@@ -18,6 +18,7 @@
 - Use cases marked "Takes a target" in `contracts/use-cases.md` use `internal/app/target.go`, and their tests and parity cases include a folder target with an untouched sibling folder.
 - File work is written against `internal/host/`, not SQL. From M2.4 on, each file use case also runs through `yeuta-local` on a laptop folder in its tests, and is refused by the server for files on another computer.
 - **E2E runs once per phase**, in the last verification of that phase (T054, T096, T120, T151) and in final acceptance (T155). Tasks and other milestones run unit, integration, parity and render tests only. After a repair at the end of a phase, only the affected journeys run again.
+- **Test files are public or generated, never the owner's** (FR-077). This covers tests, benchmarks, spikes, calibration and contact sheets. Sources are in research.md R21.
 - "Implement" includes the HTTP route and MCP tool for each new use case from M1.3 on, so the parity test stays green.
 
 ## M0: Setup and Spikes
@@ -38,14 +39,14 @@
 
 T006 and T008 write to scratch only. Their findings, and any timing that T008 measures, are recorded when they join, with nothing else running. T007 measures timing, so it runs alone.
 
-- [ ] T001 Create `flake.nix` with a dev shell for Go 1.27, a C/C++ toolchain (for cgo shims in `yeuta-worker`), PostgreSQL 18, Chromium, Firefox, `exiftool`, `just`, the Vulkan loader and the mygo Linux libraries (GTK 4, WebKitGTK). Use the computer's own GPU driver, and require no CUDA or ROCm (FR-074)
+- [ ] T001 Create `flake.nix` with a dev shell for Go 1.27, `git-lfs`, a C/C++ toolchain (for cgo shims in `yeuta-worker`), PostgreSQL 18, Chromium, Firefox, `exiftool`, `just`, the Vulkan loader and the mygo Linux libraries (GTK 4, WebKitGTK). Use the computer's own GPU driver, and require no CUDA or ROCm (FR-074)
 - [ ] T002 Create `go.mod` with mygo pinned to the `803ebee` pseudo-version and the versions in plan.md, the directory layout from plan.md, and `.gitignore`
 - [ ] T003 Create the `yeuta-worker` skeleton: `cmd/yeuta-worker/main.go` and `internal/worker/`
-- [ ] T004 Create `justfile` with the commands in quickstart.md. `check` includes cgo-free builds for `cmd/yeutad` and `cmd/yeuta` (desktop and `js/wasm`), a cgo-free build for `cmd/yeuta-local`, a cgo build for `cmd/yeuta-worker`, and `tests/boundaries_test.go`, which fails if anything outside `ui/` and `cmd/yeuta/` imports mygo, if `develop/` performs I/O, or if `cmd/yeutad`, `cmd/yeuta-local` or `cmd/yeuta` imports `internal/worker`. Add `reference.example.toml` and `tests/reference/reference.go`, which loads the private configuration described in `contracts/configuration.md`, and a check that no tracked file contains its values
-- [ ] T005 Create root `AGENTS.md` with scratch paths, checks, the rule that E2E runs only at the end of each phase, the rule that private paths, sample files and hosts stay out of the repository, and the approved `yeuta-fullstack` declaration copied exactly from plan.md
+- [ ] T004 Create `justfile` with the commands in quickstart.md. `check` includes cgo-free builds for `cmd/yeutad` and `cmd/yeuta` (desktop and `js/wasm`), a cgo-free build for `cmd/yeuta-local`, a cgo build for `cmd/yeuta-worker`, and `tests/boundaries_test.go`, which fails if anything outside `ui/` and `cmd/yeuta/` imports mygo, if `develop/` performs I/O, or if `cmd/yeutad`, `cmd/yeuta-local` or `cmd/yeuta` imports `internal/worker`. Add `private.example.toml` and a check that no tracked file contains a value from the private file described in `contracts/configuration.md`. Add `just fixtures`, which fetches the files in `tests/fixtures/manifest.json` from Git LFS and rejects a wrong checksum, and a check that every file in `tests/fixtures/files/` is stored in Git LFS and has an entry with source, license and checksum, and that tests open photos only from the fixture or temporary folders (FR-077)
+- [ ] T005 Create root `AGENTS.md` with scratch paths, checks, the rule that E2E runs only at the end of each phase, the rule that test files are public or generated and never the owner's (FR-077), the rule that private paths and hosts stay out of the repository, and the approved `yeuta-fullstack` declaration copied exactly from plan.md
 - [ ] T006 [P] Spike S1 in scratch: box selection, `Reorder`, cell `DragFrom`, and the capture-phase web drop with 5 GB of files, on Linux desktop, Chromium and Firefox. Record results in `specs/001-raw-photo-editor/research.md`
 - [ ] T007 Spike S2 in scratch: shader frame time, input-to-display time the 256 px histogram and the color difference from the Go engine on native Linux, Chromium and Firefox, on an NVIDIA computer. Record results in `specs/001-raw-photo-editor/research.md`
-- [ ] T008 [P] Spike S3 in scratch: decode real lossless L and uncompressed ARW files with LibRaw. Record support, timing and embedded preview sizes in `specs/001-raw-photo-editor/research.md`
+- [ ] T008 [P] Spike S3 in scratch: decode the public lossless L and uncompressed ARW files in research.md R21 with LibRaw. Record support, timing and embedded preview sizes in `specs/001-raw-photo-editor/research.md`
 - [ ] T009 **Verifier**: Run `just check` from a clean checkout and confirm each spike record against its evidence
 - [ ] T010 **Owner**: Decide how to proceed on any spike that failed, before the milestone that depends on it
 
@@ -70,7 +71,7 @@ Using the queue for scans and hashing (T021) is connected when T020 joins.
 - [ ] T011 [P] Write tests in `internal/storage/storage_test.go` for root confinement, symlinks leaving a root, atomic writes and a full disk, then implement `internal/storage/` (E15, E18, FR-019)
 - [ ] T012 [P] Write tests in `cmd/yeutad/config_test.go` for `contracts/configuration.md` (unknown keys, overlapping paths, exactly one upload target), then implement `cmd/yeutad/config.go`
 - [ ] T013 [P] Write migration and constraint tests in `internal/catalog/schema_test.go`, then add `internal/catalog/migrations/` for the Phase 1 tables in data-model.md: `rating` 0 to 5; `flag` `none`, `pick`, `reject`; `color_label` `none`, `red`, `yellow`, `green`, `blue`, `purple`; `content_hash` unique and null until computed; `(root_id, rel_path)` unique; `computers` with the server as the first row; root names unique across computers; `applied_changes` (FR-001)
-- [ ] T014 [P] Create `tests/testdb/testdb.go`, which starts a temporary PostgreSQL 18 in scratch, and `tests/fixtures/`, which generates synthetic ARW-like files and a 100,000-photo catalog
+- [ ] T014 [P] Create `tests/testdb/testdb.go`, which starts a temporary PostgreSQL 18 in scratch, and `tests/fixtures/`, which generates synthetic ARW-like files, large imports made from the public files with changed metadata and content, bursts and brackets with known exposure, shift and movement, and a 100,000-photo catalog (FR-077)
 - [ ] T015 [P] Define shared request, result, filter and error types in `api/` from `contracts/use-cases.md` and `contracts/filter.md`. Define defaults once in `api/defaults.go` from `contracts/defaults.md`, adding each phase's values with its features, tested in `api/defaults_test.go` (FR-059)
 - [ ] T016 [P] Define in `internal/host/host.go` what file work needs from the catalog, with a fake in `internal/host/hosttest/`, so scanning, rendering, exports and file operations can run on the server or a laptop. Add a check to `tests/boundaries_test.go` that this code does not import `internal/catalog` (FR-068)
 - [ ] T017 [P] [US1] Write tests in `internal/equipment/equipment_test.go` for matching, ambiguity, invalid files, last valid version and re-matching, including a synthetic camera and lens added only through files. Implement `internal/equipment/` and add the camera and lens profiles listed in research.md R14 in `equipment/` (FR-035, FR-036, SC-012, E04, E05)
@@ -178,7 +179,7 @@ T039 is written first in its failing state, and T040 makes it pass, so the step 
 | 4 | T064 |  |
 
 - [ ] T056 [P] Write tests in `internal/jobs/worker_test.go` for the framing, version mismatch, cancel, deadline and crash cases in `contracts/worker-protocol.md`, then implement `internal/jobs/worker.go` and `internal/worker/protocol.go` (FR-021)
-- [ ] T057 [P] [US2] Write tests in `internal/worker/decode_test.go` with real samples, truncated files and files without full Bayer data, then implement `internal/worker/decode.go` and the LibRaw shim in `internal/worker/shim/` (E03, E04)
+- [ ] T057 [P] [US2] Write tests in `internal/worker/decode_test.go` with the public ARW files, truncated files and files without full Bayer data, then implement `internal/worker/decode.go` and the LibRaw shim in `internal/worker/shim/` (E03, E04)
 - [ ] T058 [P] [US2] Write tests in `develop/params_test.go` for every Phase 2 range and default in `contracts/edit-params.md`, unknown fields and merging, then implement `develop/params.go` (FR-007, FR-009)
 - [ ] T059 [P] [US2] Create reference images in `tests/render/reference/` and tests in `develop/engine_test.go`, then implement the pipeline for light controls and geometry in `develop/engine.go` and `develop/tone.go` (FR-007, FR-011, FR-037)
 - [ ] T060 [P] [US2] Write tests in `internal/app/proxy_test.go` for the proxy format at 512, 1024 and 2048 px, cache keys, cancellation and cache eviction, then implement `internal/app/proxy.go` (SC-004)
@@ -342,7 +343,7 @@ All Phase 3 schema changes land before step 2.
 
 **Goal**: Calibrated color, lens correction, looks and color controls.
 
-**Independent test**: Measure the color target and lens grid shots.
+**Independent test**: Measure the public color target and generated lens grids.
 
 **Execution**:
 
@@ -358,15 +359,15 @@ All Phase 3 schema changes land before step 2.
 
 The contact sheet in T123 is rendered when step 3 joins, because it needs T125.
 
-- [ ] T122 [US8] **Owner**: Provide the color target and lens grid shots for the reference set in `YEUTA_SAMPLES`
-- [ ] T123 [P] [US8] Build the reference camera's profile and lens data in `equipment/`, with a repeatable recipe in `equipment/README.md`. Add the built-in looks from `contracts/looks.md` in `equipment/looks/`, with a test in `internal/equipment/looks_test.go` that every group has exactly one default and each Standard look stays within the shared limits, with a contact sheet for the owner to approve (FR-058, FR-022, FR-023)
+- [ ] T122 [US8] Add the public color target from research.md R21 to `tests/fixtures/files/` with Git LFS and to `tests/fixtures/manifest.json` after checking its license, and search again for one from the reference camera. Generate a chart with known colors and lens grids with known distortion, vignetting and chromatic aberration in `tests/fixtures/`. If no public target can be downloaded, stop and ask the owner about SC-010 (FR-077)
+- [ ] T123 [P] [US8] Build the profiles of the reference camera and the color target's camera, and the lens data, in `equipment/` from the public sources in research.md R21, after checking their license terms, with a repeatable recipe in `equipment/README.md`. Add the built-in looks from `contracts/looks.md` in `equipment/looks/`, with a test in `internal/equipment/looks_test.go` that every group has exactly one default and each Standard look stays within the shared limits, with a contact sheet for the owner to approve (FR-058, FR-022, FR-023)
 - [ ] T124 [US8] Extend `develop/params.go` with the Phase 4 groups in `contracts/edit-params.md`, under a new `engine_version`, tested in `develop/params_color_test.go` (FR-052)
 - [ ] T125 [P] [US8] Add reference images and tests in `develop/color_test.go`, then implement color profiles, looks (every field in `contracts/looks.md`, and strength 0, 50 and 100), vibrance, saturation, color ranges and curves in `develop/color.go` and the shader (S8.4, S8.5, FR-058, FR-022, FR-023, FR-052)
 - [ ] T126 [P] [US8] Write tests in `develop/lens_test.go` for residual distortion, vignetting, chromatic aberration and turning each off, then implement `develop/lens.go` and the shader (S8.1, FR-022)
 - [ ] T127 [P] [US8] Write tests in `internal/app/calibration_test.go` that old edits keep their calibration until upgraded and that uncalibrated lenses stay editable, then implement `internal/app/calibration.go` (S8.2, S8.3, FR-011)
 - [ ] T128 [P] [US8] Write tests in `ui/develop/color_test.go`, then implement the color, curve, look and lens panels in `ui/develop/color.go`, with looks grouped by brand, Standard first and applied when a brand is chosen (S8.5, FR-058, S8.1, S8.2, S8.4)
 - [ ] T129 [P] [US8] Add `list_looks` and the Phase 4 edit fields to HTTP and MCP, tested in `tests/parity/color_test.go` (FR-020)
-- [ ] T130 [US8] Write `tests/render/target_test.go`, which measures ΔE2000 on the color target under both illuminants (SC-010)
+- [ ] T130 [US8] Write `tests/render/target_test.go`, which measures ΔE2000 on the public color target under both illuminants (SC-010)
 - [ ] T131 **Verifier**: Run the Phase 4 checks with `tests/render/target_test.go`, and repeat SC-003 and SC-006 with the new engine (SC-010, SC-007, SC-016)
 - [ ] T132 **Reviewer**: Review the complete Phase 4 diff
 
@@ -387,7 +388,7 @@ The contact sheet in T123 is rendered when step 3 joins, because it needs T125.
 
 T134 uses the worker protocol with a fake worker. The join runs it with the real merge. T139 only builds its spike while the lanes run; anything it measures on the GPU runs at the join, with nothing else running.
 
-- [ ] T133 [P] [US9] Write tests in `internal/worker/merge_test.go` for alignment, moving subjects and frames that cannot be aligned, using copies of real brackets, then implement `internal/worker/merge.go` with linear DNG output. Test that `internal/worker/decode.go` reopens that file with its extended range intact (S9.1, S9.2, FR-024)
+- [ ] T133 [P] [US9] Write tests in `internal/worker/merge_test.go` for alignment, moving subjects and frames that cannot be aligned, using generated brackets and a small set from the public stacks in research.md R21, added with Git LFS and a manifest entry, then implement `internal/worker/merge.go` with linear DNG output. Test that `internal/worker/decode.go` reopens that file with its extended range intact (S9.1, S9.2, FR-024)
 - [ ] T134 [P] [US9] Add `photo_sources` and `hdr_merges` in `internal/catalog/migrations/`. Write tests in `internal/app/hdr_test.go` for where the merged file is stored, merging on a laptop that has all sources and refusing when it does not, a full disk, removing, trashing and restoring the result, linked sources, optional stacking, opening and editing the merged DNG in Develop although it has no Bayer data and its extension is not in the camera profile, failure without a new photo, and deleted sources, then implement `internal/app/hdr.go` (S9.1, S9.2, FR-024, E22)
 - [ ] T135 [P] [US9] Read the bracketing tags listed in research.md R15 in `internal/ingest/arw.go`. Add `bracket_settings` in `internal/catalog/migrations/`. Write tests in `internal/app/brackets_test.go` for every setting, range and rule in `contracts/bracket-detection.md`, with brackets, ordinary bursts, back-to-back brackets, long exposures and missing metadata, for each `auto_merge` value, for running only on the requested folder, and on new photos only in `auto_run_folders`, which is empty by default, for never merging a group twice even after its result is permanently deleted, for incomplete camera groups, for any client undoing an automatic merge, and for sources staying unchanged. Implement `internal/app/brackets.go` (S9.3, S9.4, FR-056, FR-057, FR-061)
 - [ ] T136 [P] [US9] Write round-trip tests in `internal/worker/formats_test.go`, then add gain-map JPEG, AVIF and JPEG XL to `internal/worker/encode.go` (FR-025)
@@ -418,10 +419,10 @@ T134 uses the worker protocol with a fake worker. The join runs it with the real
 
 `derived_assets`, `denoise_rules`, the Phase 6 `EditParams` groups and one new `engine_version` for both land before step 3.
 
-- [ ] T143 [US10] **Owner**: Approve the models and their code and weight licenses, and provide the noise calibration frames
+- [ ] T143 [US10] **Owner**: Approve the models and their code and weight licenses
 - [ ] T144 [US10] Write tests in `internal/worker/infer_test.go` for model loading, cancellation, memory limits, running every model on the CPU, choosing a GPU provider only after its known-input check passes, and falling back to the CPU when a provider is missing, fails or runs out of memory. Implement ONNX Runtime in `internal/worker/infer.go` (FR-074)
 - [ ] T145 [P] [US10] Write tests in `internal/app/masks_test.go` and `develop/masks_test.go`, then implement subject, sky and person masks and local adjustments in `internal/app/masks.go`, `develop/masks.go` and the shader. Cover the `derived_assets` rules in data-model.md, reverting to an earlier mask, and old edits rendering as before under the new `engine_version` (S10.1, FR-011, FR-027)
-- [ ] T146 [P] [US10] Build the reference camera's noise profile in `equipment/`. Write tests in `internal/app/denoise_test.go` on both sides of the camera's gain change, for the `denoise` group and its stored asset, reverting, copying to other photos, cameras without a profile, and old edits rendering as before under the new `engine_version`, and in `internal/app/denoise_rules_test.go` for every rule in `contracts/denoise.md`: the ISO limit, rule order, camera and folder rules, each override level, when rules run and when they do not, leaving a photo early, stored decisions surviving a rule change, saving while denoise runs, and each reason it cannot run. Implement `internal/app/denoise.go` and `internal/app/denoise_rules.go` (S10.2, S10.4, S10.5, FR-011, FR-028, FR-061, FR-075, FR-076)
+- [ ] T146 [P] [US10] Build the reference camera's noise profile in `equipment/` from the public data in research.md R21, after checking its license terms. Write tests in `internal/app/denoise_test.go` on both sides of the camera's gain change, for the `denoise` group and its stored asset, reverting, copying to other photos, cameras without a profile, and old edits rendering as before under the new `engine_version`, and in `internal/app/denoise_rules_test.go` for every rule in `contracts/denoise.md`: the ISO limit, rule order, camera and folder rules, each override level, when rules run and when they do not, leaving a photo early, stored decisions surviving a rule change, saving while denoise runs, and each reason it cannot run. Implement `internal/app/denoise.go` and `internal/app/denoise_rules.go` (S10.2, S10.4, S10.5, FR-011, FR-028, FR-061, FR-075, FR-076)
 - [ ] T147 [P] [US10] Add `pgvector` and embeddings. Write tests in `internal/app/describe_test.go` for relevance order on a labeled set, and for indexing only the chosen photos and folders, then implement `internal/app/describe.go` and the `description` filter (S10.3, FR-029, FR-061)
 - [ ] T148 [P] [US10] Implement masks, denoise comparison, the on and off choice with the rule that decided, the rules editor, and description search in `ui/develop/masks.go`, `ui/develop/denoise.go` and `ui/library/filterbar.go`, with tests beside them (S10.1, S10.2, S10.3, S10.4, S10.5, FR-076)
 - [ ] T149 [P] [US10] Add the Phase 6 routes and tools, including denoise rules and overrides, tested in `tests/parity/ai_test.go` (S10.3, S10.5, FR-020, FR-076)
@@ -611,6 +612,7 @@ Every acceptance scenario, requirement, success criterion and edge case, with th
 | FR-074 | T001, T061, T062, T064, T144 |
 | FR-075 | T146 |
 | FR-076 | T146, T148, T149 |
+| FR-077 | T004, T014, T122 |
 
 ### Success criteria
 

@@ -29,7 +29,7 @@ Each phase ends with a usable release on web, desktop and MCP. Phases 1 and 2 to
 
 | Phase | Stories (scenarios) | Requirements | Targets |
 |-------|---------------------|--------------|---------|
-| 1 | 1 (1-4), 3 (1, 4), 4 (1, 9), 6, 7 (1-3, 7-9) | FR-001 to 003, 005, 006, 012, 013, 015 to 019, 035, 036, 039 to 045, 048, 061, 062; file drop from FR-046 | SC-001, 002, 005, 012, 013, 015 |
+| 1 | 1 (1-4), 3 (1, 4), 4 (1, 9), 6, 7 (1-3, 7-9) | FR-001 to 003, 005, 006, 012, 013, 015 to 019, 035, 036, 039 to 045, 048, 061, 062, 077 (applies to every phase); file drop from FR-046 | SC-001, 002, 005, 012, 013, 015 |
 | 2 | 2, 3 (2, 3), 4 (2-5), 11 | FR-007 to 011, 014, 021, 037, 049 to 051, 060, 067 to 074 | SC-003, 004, 006, 008, 009, 014, 017 to 019 |
 | 3 | 1 (5-7), 4 (6, 7, 10), 5, 7 (4-6, 10, 11) | FR-026, 032 to 034, 038, 046, 047, 053 to 055, 063 to 066 | SC-011 |
 | 4 | 8 | FR-022, 023, 052, 058 | SC-010 |
@@ -382,7 +382,7 @@ The photographer copies a shoot to a Linux laptop and culls, edits and exports i
 
 **Calibration, color, HDR and formats**
 
-- **FR-022**: System MUST apply the color profile of the photo's camera, when it has one, and correct distortion, vignetting and lateral chromatic aberration for calibrated lenses. Calibration for the reference set is included.
+- **FR-022**: System MUST apply the color profile of the photo's camera, when it has one, and correct distortion, vignetting and lateral chromatic aberration for calibrated lenses. Calibration for the reference set is included where public data exists.
 - **FR-023**: Users MUST be able to apply looks with adjustable strength.
 - **FR-058**: System MUST ship a set of built-in looks styled after well-known camera brands, with a Standard look as the default of every brand, and let the owner add more through configuration. No look is applied by default.
 - **FR-052**: Users MUST be able to adjust vibrance, saturation, hue, saturation and luminance per color range, and a tone curve for all channels or each one.
@@ -391,6 +391,10 @@ The photographer copies a shoot to a Linux laptop and culls, edits and exports i
 - **FR-057**: Users and agents MUST be able to configure bracket detection: the largest time gap, fewest and most frames, smallest exposure step and total range, which exposure settings may vary, and whether camera metadata is used. Every setting MUST have a default and a stated range.
 - **FR-025**: System MUST export AVIF, JPEG XL and gain-map HDR JPEG.
 - **FR-026**: System MUST identify visually similar photos for review, without deleting any.
+
+**Test data**
+
+- **FR-077**: Tests, benchmarks, spikes and calibration MUST NOT use the owner's own files, not even as copies. They MUST use generated files, or public files whose license allows it, stored in the repository with Git LFS and listed with source, license and checksum. The owner trying a release on their own photos is normal use, and nothing from it becomes test data.
 
 **AI and display**
 
@@ -442,7 +446,7 @@ Measured on the owner's server and workstation over a wired local network, unles
 - **SC-014**: At 1:1, 95% of sharpening and noise reduction changes show within 500 ms.
 - **SC-015**: Selecting all photos in a library of 100,000 shows within 200 ms.
 - **SC-016**: Every UI feature in a release has a passing test that achieves the same result through MCP alone.
-- **SC-010**: The reference camera's color target renders with an average ΔE2000 of at most 2 under both calibration illuminants.
+- **SC-010**: A publicly licensed color target, photographed with the reference camera or a closely related model, renders with an average ΔE2000 of at most 2 under both of its illuminants, using that camera's profile.
 
 - **SC-017**: On a laptop with a 1 Mbit/s connection to the server and 200 ms of delay, rating and slider changes on the laptop's own photos meet SC-003, and an uncached photo is ready to edit within 2 seconds.
 - **SC-018**: Cataloging 1,000 laptop photos sends at most 100 MB to the server. Opening, editing and exporting one of them sends at most 100 KB.
@@ -458,6 +462,6 @@ Measured on the owner's server and workstation over a wired local network, unles
 - The owner's laptop has one integrated AMD GPU and the other computers have NVIDIA GPUs. Targets are measured on NVIDIA only. AMD is supported by design and tried by the owner on the laptop.
 - Interactive editing needs a GPU on the client. Without one, editing works at reduced preview size and outside the SC-003 target.
 - Desktop targets Linux only. Web targets current Chrome, Firefox and Safari on desktop-size screens.
-- The owner will shoot the color target, lens and noise calibration frames for the reference set before Phases 4 and 6, and for any equipment added later.
+- Calibration comes from public data and generated images (FR-077). Where none exists for a camera or lens, that correction is documented as not calibrated. The owner can add their own profiles through configuration, but no test depends on them.
 - A configured camera works only if the RAW decoder supports it.
 - The numeric targets above are proposed defaults. Only viewport rendering has an early measurement, recorded in the design.

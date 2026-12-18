@@ -125,7 +125,7 @@ Profiles are files in a server configuration directory, one per camera or lens. 
 | Color profile, looks (optional) | Distortion, vignetting and CA data (optional) |
 | Noise profile and gain-switch ISOs (optional) | |
 
-- The repository ships profiles for the reference camera and lenses, listed in research.md R14. Only they have test samples.
+- The repository ships profiles for the reference camera and lenses, listed in research.md R14. Tests use public and generated files only (FR-077).
 - Camera-specific values stay in profiles or come from the decoder. Code must not branch on a camera model.
 - Black level, white level and the Bayer pattern come from the decoder, not from profiles.
 - A camera without its own color profile uses the decoder's color matrix.
@@ -301,7 +301,7 @@ Phases and their requirements are defined in [spec.md](./spec.md#phases). Each p
 
 - Grid: box selection, reordering and dragging out of one `GridView`, on desktop and web. Dragging ships in Phase 3, but the result decides how the grid is built.
 - Viewport: the shader on native desktop, Firefox, Safari and an integrated GPU; the wasm histogram at 256 px.
-- Decoding: real files in each configured compression mode.
+- Decoding: public files from the reference camera in each tested compression mode.
 
 **Phase 1: Library**
 
@@ -341,7 +341,7 @@ The database gets columns and tables in the phase that first uses them. `yeutad`
 - `internal/equipment`: matching, invalid profiles, and a synthetic camera and lens profile added by configuration only (SC-012).
 - HTTP and MCP: the same conflict and validation cases run against both, plus rejected foreign `Origin` and `Host` values.
 - MCP: an end-to-end run with a standard client and no UI.
-- Worker: real ARW samples from the reference equipment, plus truncated and unsupported files.
+- Worker: public ARW files from the reference camera, plus generated, truncated and unsupported files. Never the owner's files (FR-077).
 - Originals: checksums before and after the suite, including delete and restore.
 - Trash: interruption at each step, name clashes, changed files, missing files, read-only roots, and paths or symlinks leading outside the library. Tests use temporary libraries only.
 - MCP parity: every use case in `internal/app` has a tool and a test.

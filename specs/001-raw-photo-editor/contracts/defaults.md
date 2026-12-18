@@ -2,7 +2,7 @@
 
 Defaults for every feature, shared by UI and agents through `api/defaults.go`. Develop settings are in [edit-params.md](./edit-params.md) and bracket detection in [bracket-detection.md](./bracket-detection.md).
 
-These are starting points chosen by judgment, not measurement. Each phase checks its own values on real photos and records changes here before release.
+These are starting points chosen by judgment, not measurement. Each phase checks its own values on public and generated test files and records changes here before release.
 
 | P | Feature | Setting | Range | Default |
 |---|---------|---------|-------|---------|

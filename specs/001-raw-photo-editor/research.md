@@ -99,10 +99,10 @@ These choices need inputs that do not exist yet. Each has a default and is decid
 
 | Phase | Default | Decided by |
 |-------|---------|------------|
-| 3 | 64-bit DCT perceptual hash of the preview; compare within time and camera buckets | Precision on a real burst set |
-| 4 | `dcamprof` dual-illuminant profile, Lensfun or ARW lens data, built-in looks made from parameters. Looks fitted to a camera maker's own styles are left out; the owner can add looks as files | Owner's calibration shots; SC-010 |
+| 3 | 64-bit DCT perceptual hash of the preview; compare within time and camera buckets | Precision on public and generated bursts |
+| 4 | `dcamprof` dual-illuminant profile, Lensfun or ARW lens data, built-in looks made from parameters. Looks fitted to a camera maker's own styles are left out; the owner can add looks as files | Public calibration data (R21); SC-010 |
 | 5 | `libultrahdr`, `libavif`, `libjxl` in the worker | Round-trip tests. HDR viewport needs its own spike and is dropped from the phase if mygo has no path |
-| 6 | ONNX Runtime with the CPU as the baseline and the GPU as an option (R20); SAM 2 and BiRefNet masks, NAFNet denoise, SigLIP with `pgvector` | License review of code and weights, then quality on real files |
+| 6 | ONNX Runtime with the CPU as the baseline and the GPU as an option (R20); SAM 2 and BiRefNet masks, NAFNet denoise, SigLIP with `pgvector` | License review of code and weights, then quality on the public and generated files in R21 |
 
 ## R14. Reference equipment
 
@@ -117,7 +117,7 @@ These choices need inputs that do not exist yet. Each has a default and is decid
 
 ## R15. Real brackets
 
-Measured on 2026-12-18 from the metadata of a real library.
+Measured on 2026-12-18 from the metadata of a real library. These figures only informed the defaults. No test uses those files.
 
 - Exposure bracketing is used often, mostly in continuous mode.
 - The ARW tags `ReleaseMode2`, `SequenceLength` and `SequenceImageNumber` identify continuous brackets. Most groups are complete, with 3 or 5 frames.
@@ -160,6 +160,22 @@ Measured on 2026-12-18 from the metadata of a real library.
 - **Stable results**: GPU providers can differ slightly in their output. Masks and denoised data are stored as assets, so an existing edit looks the same on every computer.
 - **Packaging**: the packages contain no GPU driver and no required CUDA or ROCm library. They use the driver installed on the computer.
 
+## R21. Test files
+
+- **Decision** (owner, 2026-12-18): no test, benchmark, spike or calibration uses the owner's own files (FR-077). `tests/fixtures/manifest.json` lists every public file with its URL, license, SHA-256 and purpose. The files are stored in `tests/fixtures/files/` with Git LFS, each under its own license rather than the project's. `just fixtures` runs `git lfs pull` and rejects a file whose checksum differs. Everything else is generated in scratch and not committed.
+
+| Need | Source | State |
+|------|--------|-------|
+| Uncompressed RAW from the reference camera | raw.pixls.us file 6865, CC0, SHA-256 `55de0ff9abbd11c2d166fdd8cfa99129ef8478f2895a65105253e6fcdfdba430` | In the repository; decodes with LibRaw 0.22.3 |
+| Lossless compressed L from the reference camera | raw.pixls.us file 6867, CC0, SHA-256 `342d893bd71fd050c273df181e3039d3f12d88947b0662de5de5325c84cc449b` | In the repository; decodes with LibRaw 0.22.3 |
+| Large imports and catalogs | Generated: copies of the public files with changed metadata and content, and catalog rows without files | To build |
+| Brackets and bursts | Generated from a public RAW with known exposure, shift, movement and tags. Real motion: Cambridge multi-exposure stacks, [doi:10.17863/CAM.6881](https://doi.org/10.17863/CAM.6881), CC BY 4.0 | License read; files not opened |
+| Color target | Generated chart with known values. Real: Sony a7 IV ColorChecker shots in daylight and tungsten, offered as CC0 in RawTherapee issue 6636 | Page answers; files not opened, and the host is temporary. No target from the reference camera was found |
+| Lens corrections | Lensfun data (check its license terms before shipping) and generated grids with known distortion | Has four of the five lenses. `FE 70-200mm F2.8 GM OSS II`, alone or with the teleconverter, is missing: use the correction data in the RAW file if it can be read, else leave it uncalibrated |
+| Noise | darktable's `noiseprofiles.json`, which has the reference camera (check its license terms before shipping), and generated noise with known strength | Entry found |
+
+- **Consequence**: the reference camera's color profile starts from LibRaw's matrix for it. SC-010 then proves the profiling method on a related camera, not the reference camera's own accuracy.
+
 ## Spikes (milestone M0)
 
 Throwaway code in scratch. Results are recorded here.
@@ -172,7 +188,7 @@ Throwaway code in scratch. Results are recorded here.
 
 Phase 1 can start without S2 and S3.
 
-**Samples for S3**: the private test configuration lists real files in the RAW modes named in R14. Modes without samples are documented as untested. Tests use copies in `YEUTA_SAMPLES`, never the original folders.
+**Samples for S3**: the two public files from the reference camera in R21, one for each RAW mode in R14. Other modes are documented as untested.
 
 Two facts from the checked files affect the decoder and ingest:
 

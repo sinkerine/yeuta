@@ -24,7 +24,7 @@ Leaving the photo cancels denoise if it has not finished. Rules never run throug
 }
 ```
 
-A photo that matches no rule is not denoised. ISO 3200 is a starting point chosen by judgment. Phase 6 checks it on the owner's photos and the measured noise profile before release.
+A photo that matches no rule is not denoised. ISO 3200 is a starting point chosen by judgment. Phase 6 checks it on public and generated test files with the camera's noise profile before release.
 
 | Setting | Range | Default |
 |---------|-------|---------|

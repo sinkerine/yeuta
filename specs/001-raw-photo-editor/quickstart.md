@@ -6,7 +6,7 @@ Scenarios that show each phase works. The commands are the interface the impleme
 
 - Nix with flakes. `nix develop` provides Go, a C/C++ toolchain, PostgreSQL 18, Chromium, Firefox and `exiftool`.
 - A GPU for viewport checks. CPU rendering does not count toward SC-003.
-- Real ARW files from the reference camera, in the modes listed in research.md R14. Set `YEUTA_SAMPLES` to their directory. They are not committed. Tests that need them fail with a clear message in the full check and are reported as not run in the quick check.
+- Test files: public files are in the repository through Git LFS, listed in `tests/fixtures/manifest.json`. Run `git lfs install --local` once, then `just fixtures` to fetch and check them. The rest are generated. Never use your own photos (FR-077). If only LFS pointers are present, the full check fails with a clear message and the quick check reports those tests as not run.
 - Scratch: `${XDG_CACHE_HOME:-$HOME/.cache}/dev-scratch/yeuta/<workspace>/`, for the test database, caches and generated libraries.
 
 ## Commands
@@ -17,15 +17,16 @@ Scenarios that show each phase works. The commands are the interface the impleme
 | `just test-db` | Catalog and use-case tests on a temporary PostgreSQL |
 | `just test-parity` | Every use case through HTTP and MCP |
 | `just test-render` | Go and shader comparison, reference images |
+| `just fixtures` | Fetches the public test files from Git LFS and checks them |
 | `just bench` | Measured targets on a generated 100,000-photo catalog |
 | `just e2e` | Server with web and MCP clients. Needs approved resource limits |
 | `just dev` | Temporary database, `yeutad` and the desktop client |
 
-Use only temporary copies of photos. Every E2E run compares original checksums before and after (SC-007).
+Use only public and generated test files, in temporary folders. Every E2E run compares original checksums before and after (SC-007).
 
 ## Phase 1: Library
 
-1. Start `just dev` and copy 1,000 ARW files into the watched folder. **Expect** all in the grid within 60 seconds, and partly copied files absent until complete.
+1. Start `just dev` and copy 1,000 generated ARW files into the watched folder. **Expect** all in the grid within 60 seconds, and partly copied files absent until complete.
 2. Rate, flag and filter using only the keyboard, then restart `yeutad`. **Expect** everything kept.
 3. Open web and desktop together and change a rating in one. **Expect** it in the other within 1 second.
 4. Rate 500 photos, tag them, then undo twice. **Expect** both batches reversed. Repeat with one photo's rating changed from the other client before undoing. **Expect** that photo kept and listed.
