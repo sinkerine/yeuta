@@ -141,7 +141,7 @@ M4, M5 and M6 can be reordered, as long as M5 follows M3.2. SC-007 and SC-016 ar
 |--------|-------|
 | M1.4 | S1 passed, since the gesture result decides how the grid is built |
 | M2.1 | S2 and S3 passed, with real ARW files |
-| First E2E run | Declaration below in the root `AGENTS.md`, checked with `agent-job estimates` |
+| First E2E run, at the end of Phase 1 | Declaration below in the root `AGENTS.md`, checked with `agent-job estimates` |
 | M2.4 | `yeuta-travel` declaration below in the root `AGENTS.md` |
 | M3.2 | Originals backed up outside Yeuta's reach; tests use temporary libraries only |
 | M4 | Color target and lens grid shots |
@@ -149,6 +149,8 @@ M4, M5 and M6 can be reordered, as long as M5 follows M3.2. SC-007 and SC-016 ar
 | M6 | Noise calibration frames and approved model licenses |
 
 ### E2E resources
+
+E2E journeys run once at the end of each phase and in final acceptance, not for each task or milestone.
 
 Approved by the owner on 2026-12-18. M0 adds this declaration to the root `AGENTS.md`:
 

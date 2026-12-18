@@ -17,6 +17,7 @@
 - A milestone starts only after the previous one is verified and its entry gate in plan.md is met. The one exception is spikes S2 and S3 (T007, T008), described under Dependencies.
 - Use cases marked "Takes a target" in `contracts/use-cases.md` use `internal/app/target.go`, and their tests and parity cases include a folder target with an untouched sibling folder.
 - File work is written against `internal/host/`, not SQL. From M2.4 on, each file use case also runs through `yeuta-local` on a laptop folder in its tests, and is refused by the server for files on another computer.
+- **E2E runs once per phase**, in the last verification of that phase (T054, T096, T120, T151) and in final acceptance (T155). Tasks and other milestones run unit, integration, parity and render tests only. After a repair at the end of a phase, only the affected journeys run again.
 - "Implement" includes the HTTP route and MCP tool for each new use case from M1.3 on, so the parity test stays green.
 
 ## M0: Setup and Spikes
@@ -41,7 +42,7 @@ T006 and T008 write to scratch only. Their findings, and any timing that T008 me
 - [ ] T002 Create `go.mod` with mygo pinned to the `803ebee` pseudo-version and the versions in plan.md, the directory layout from plan.md, and `.gitignore`
 - [ ] T003 Create the `yeuta-worker` skeleton: `cmd/yeuta-worker/main.go` and `internal/worker/`
 - [ ] T004 Create `justfile` with the commands in quickstart.md. `check` includes cgo-free builds for `cmd/yeutad` and `cmd/yeuta` (desktop and `js/wasm`), a cgo-free build for `cmd/yeuta-local`, a cgo build for `cmd/yeuta-worker`, and `tests/boundaries_test.go`, which fails if anything outside `ui/` and `cmd/yeuta/` imports mygo, if `develop/` performs I/O, or if `cmd/yeutad`, `cmd/yeuta-local` or `cmd/yeuta` imports `internal/worker`
-- [ ] T005 Create root `AGENTS.md` with scratch paths, checks and the approved `yeuta-fullstack` declaration copied exactly from plan.md
+- [ ] T005 Create root `AGENTS.md` with scratch paths, checks, the rule that E2E runs only at the end of each phase, and the approved `yeuta-fullstack` declaration copied exactly from plan.md
 - [ ] T006 [P] Spike S1 in scratch: box selection, `Reorder`, cell `DragFrom`, and the capture-phase web drop with 5 GB of files, on Linux desktop, Chromium and Firefox. Record results in `specs/001-raw-photo-editor/research.md`
 - [ ] T007 Spike S2 in scratch: shader frame time, input-to-display time the 256 px histogram and the color difference from the Go engine on native Linux, Chromium and Firefox, on an NVIDIA computer. Record results in `specs/001-raw-photo-editor/research.md`
 - [ ] T008 [P] Spike S3 in scratch: decode real lossless L and uncompressed ARW files with LibRaw. Record support, timing and embedded preview sizes in `specs/001-raw-photo-editor/research.md`
@@ -212,7 +213,7 @@ T068 and T069 use the request types and a fake client. The join runs them agains
 - [ ] T071 [P] [US3] Write tests in `ui/develop/conflict_test.go` for rejected saves and for a connection lost during an edit, then implement `ui/develop/conflict.go` (S3.2, S3.4, FR-014)
 - [ ] T072 [P] [US4] Add the edit routes and tools from `contracts/use-cases.md`. Test in `tests/parity/edits_test.go` that a conflict returns the current state, that previews save nothing, and that an open UI receives the agent's change (S4.2, S4.3, S4.4, FR-018)
 - [ ] T073 [US3] Write the concurrent-edit journey in `tests/e2e/conflict_test.go`: two clients and an agent save to one photo at once and no saved edit is lost (S3.2, S4.4, SC-009)
-- [ ] T074 **Verifier**: Run the M2.2 checks, including `tests/e2e/conflict_test.go` with two clients and an agent (SC-009)
+- [ ] T074 **Verifier**: Run the M2.2 checks, without E2E
 
 ## M2.3: Detail and Export (Stories 2, 4)
 
@@ -239,7 +240,7 @@ T076 and T078 share only `develop/`, which T078 reads and does not change.
 - [ ] T080 [P] [US4] Write `tests/e2e/agent_test.go`: search, preview, edit, preview and export through MCP with no UI, using only the tool descriptions (S4.2, S4.5, SC-008)
 - [ ] T081 [P] [US2] Write the Phase 2 E2E journey in `tests/e2e/develop_test.go`, and check in `tests/render/export_test.go` that 1:1 tiles match export pixels before JPEG compression (S2.1, S2.4, S2.5, S2.7)
 - [ ] T082 Write benchmarks in `tests/bench/detail_test.go` for sharpening and noise reduction changes at 1:1 (SC-014)
-- [ ] T083 **Verifier**: Run the Phase 2 E2E journeys through `agent-job`, the quickstart scenarios, and measure SC-014 (SC-008, SC-014, SC-007, SC-016)
+- [ ] T083 **Verifier**: Run the M2.3 checks without E2E, and measure SC-014 (SC-014, SC-007, SC-016)
 
 ## M2.4: Travel (Story 11)
 
@@ -273,7 +274,7 @@ T092 uses a fake `yeuta-local`. The join runs it against the real one.
 - [ ] T093 [US11] Write `tests/parity/local_test.go`, which runs every parity case through the laptop's `/mcp` as well, covers the four tools that exist only there, and refuses connections from another computer. Implement `internal/local/mcp.go` (S11.7, S11.8, FR-017, FR-020, FR-072, FR-073)
 - [ ] T094 [US11] Write `tests/travel/link.go`, a proxy that limits and cuts the connection and counts bytes, and benchmarks in `tests/bench/travel_test.go` (SC-017, SC-018)
 - [ ] T095 [US11] Write the travel journey in `tests/e2e/travel_test.go`: import, cull, edit and export on the laptop with the connection cut at random, once through the desktop app and once through the local agent, then an ordinary file copy to the server and removal from the laptop (S11.1, S11.2, S11.3, S11.5, S11.6, S11.7, SC-019)
-- [ ] T096 **Verifier**: Run the travel journey through `agent-job` and the travel scenarios, repeat the Phase 1 and Phase 2 desktop scenarios through `yeuta-local`, and measure SC-005, SC-013 and SC-015 on the desktop again, and SC-017 and SC-018 (SC-005, SC-013, SC-015, SC-017, SC-018, SC-019, SC-007, SC-016)
+- [ ] T096 **Verifier**: Run all Phase 2 E2E journeys through `agent-job` (`conflict_test.go`, `agent_test.go`, `develop_test.go` and `travel_test.go` in `tests/e2e/`), the Phase 2 and travel scenarios, and the Phase 1 desktop scenarios through `yeuta-local`, and measure SC-005, SC-013 and SC-015 on the desktop again, and SC-017 and SC-018 (SC-005, SC-008, SC-009, SC-013, SC-015, SC-017, SC-018, SC-019, SC-007, SC-016)
 - [ ] T097 **Reviewer**: Review the complete Phase 2 diff
 - [ ] T098 **Owner**: Try editing on the AMD laptop with the steps in quickstart.md, accept the MVP, and record the reference hardware and measured targets in `specs/001-raw-photo-editor/research.md`
 
@@ -622,8 +623,8 @@ Every acceptance scenario, requirement, success criterion and edge case, with th
 | SC-005 | T052, T054, T096 |
 | SC-006 | T061, T064 |
 | SC-007 | T026, T054, T083, T096, T120, T131, T141, T151, T155 |
-| SC-008 | T080, T083 |
-| SC-009 | T065, T073, T074 |
+| SC-008 | T080, T096 |
+| SC-009 | T065, T073, T096 |
 | SC-010 | T130, T131 |
 | SC-011 | T106, T107 |
 | SC-012 | T017 |
