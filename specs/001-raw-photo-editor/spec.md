@@ -24,18 +24,18 @@ Each phase ends with a usable release on web, desktop and MCP. Phases 1 and 2 to
 | 2. Develop and export | Finish and export photos | Light controls, histogram, crop, sharpening, noise reduction, history, conflicts, copying edits, 1:1 view, jobs, JPEG export |
 | 3. Organize and clean up | Keep a large library tidy | Stacks, drag and drop inside the app, custom order, similar photos, catalog removal, file deletion and trash |
 | 4. Color | Accurate, styled color | Camera calibration, lens correction, looks, color controls, tone curve |
-| 5. HDR and formats | HDR photos | HDR merge, gain-map JPEG, AVIF, JPEG XL, HDR viewport |
+| 5. HDR and formats | HDR photos | Bracket detection, HDR merge, gain-map JPEG, AVIF, JPEG XL, HDR viewport |
 | 6. AI | Local and assisted edits | Masks, local adjustments, AI denoise, search by description |
 
 | Phase | Stories (scenarios) | Requirements | Targets |
 |-------|---------------------|--------------|---------|
 | 1 | 1 (1-4), 3 (1, 4), 4 (1), 6, 7 (1-3, 7, 8) | FR-001 to 003, 005, 006, 012, 013, 015 to 019, 035, 036, 039 to 045, 048; file drop from FR-046 | SC-001, 002, 005, 013, 015 |
-| 2 | 2, 3 (2, 3), 4 (2-5) | FR-007 to 011, 014, 021, 037, 049 to 051 | SC-003, 004, 006, 008, 009, 012, 014 |
+| 2 | 2, 3 (2, 3), 4 (2-5) | FR-007 to 011, 014, 021, 037, 049 to 051, 060 | SC-003, 004, 006, 008, 009, 012, 014 |
 | 3 | 1 (5-7), 4 (6, 7), 5, 7 (4-6) | FR-026, 032 to 034, 038, 046, 047, 053 to 055 | SC-011 |
-| 4 | 8 | FR-022, 023, 052 | SC-010 |
-| 5 | 9 | FR-024, 025, 031 | |
+| 4 | 8 | FR-022, 023, 052, 058 | SC-010 |
+| 5 | 9 | FR-024, 025, 031, 056, 057 | |
 | 6 | 10 | FR-027 to 030 | |
-| Every phase | 4 (8) | FR-004, 020 | SC-007, 016 |
+| Every phase | 4 (8) | FR-004, 020, 059 | SC-007, 016 |
 
 A requirement that mentions a feature from a later phase applies to that feature once it ships. For example, filtering by stacked photos arrives with stacks in Phase 3.
 
@@ -195,6 +195,7 @@ Photos open with color measured for their camera and with corrections for the at
 2. **Given** a photo from an uncalibrated lens, **When** it is opened, **Then** it remains editable and the missing profile is shown.
 3. **Given** an existing edit, **When** a new calibration version is installed, **Then** the edit keeps its original calibration until the user upgrades it.
 4. **Given** an open photo, **When** the user changes vibrance, saturation, a color range or the tone curve, **Then** the image and histogram follow.
+5. **Given** an open photo, **When** the user picks a built-in look such as a Leica-style or Canon-style one, **Then** the photo shows it at once, its strength can be changed, and it can be removed without affecting other adjustments.
 
 ---
 
@@ -210,6 +211,8 @@ The photographer selects a bracket, merges it into one editable HDR photo, and e
 
 1. **Given** a selected bracket, **When** it is merged, **Then** a new photo linked to its sources appears, aligned and deghosted, and editable like any other. The user can choose to stack it with its sources, as the cover.
 2. **Given** frames that cannot be aligned, **When** the merge runs, **Then** it fails with a reason and creates no photo.
+3. **Given** a set of photos containing brackets and ordinary bursts, **When** the user or agent runs bracket detection, **Then** the likely brackets are listed with the reason each was grouped, and groups identified from camera metadata are merged without confirmation. Other groups wait for review unless automatic merging is set to cover them, and it can also be turned off.
+4. **Given** detection settings such as the time gap, number of frames and exposure step, **When** the user or agent changes them, **Then** the next detection uses them. They can be saved as defaults for all clients or used for one run only.
 
 ---
 
@@ -303,6 +306,7 @@ The photographer selects a subject, sky or person for local adjustments, denoise
 - **FR-008**: System MUST show a live RGB histogram, before/after comparison, fit view and 1:1 view.
 - **FR-009**: System MUST store edits as parameters, with attributed, revertible history.
 - **FR-010**: System MUST export full-resolution JPEG to server-readable storage, from the saved edits as of the time the export was requested.
+- **FR-060**: Exports MUST keep the original's metadata by default. Users and agents MUST be able to choose, for each export, which kinds of metadata to leave out.
 - **FR-011**: A saved edit MUST keep rendering the same way after software or calibration updates unless the user upgrades it.
 
 **Clients and shared access**
@@ -318,6 +322,7 @@ The photographer selects a subject, sky or person for local adjustments, denoise
 - **FR-017**: Agents MUST be able to do everything users can do in the UI, including removing photos, deleting files, restoring and emptying the trash. Only display state, such as selection, zoom and collapsed stacks, is excluded.
 - **FR-018**: UI and agent actions MUST follow the same validation, conflict and history rules.
 - **FR-019**: No client or agent may read, write or delete files outside the library, trash and export destinations. Deletion requests MUST name the photos explicitly, not by filter, and MUST skip photos changed since the requester last read them.
+- **FR-059**: Every adjustable setting in every feature MUST have a documented default that gives a usable result without further input. UI and agents MUST get the same defaults.
 - **FR-020**: Every feature in any phase MUST ship with its agent equivalent at the same time.
 
 **Background work**
@@ -328,8 +333,11 @@ The photographer selects a subject, sky or person for local adjustments, denoise
 
 - **FR-022**: System MUST apply the color profile of the photo's camera, when it has one, and correct distortion, vignetting and lateral chromatic aberration for calibrated lenses. Calibration for the reference set is kept in the owner's configuration.
 - **FR-023**: Users MUST be able to apply looks with adjustable strength.
+- **FR-058**: System MUST ship a set of built-in looks styled after well-known camera brands, and let the owner add more through configuration. No look is applied by default.
 - **FR-052**: Users MUST be able to adjust vibrance, saturation, hue, saturation and luminance per color range, and a tone curve for all channels or each one.
 - **FR-024**: System MUST merge exposure brackets with alignment and deghosting into an editable photo.
+- **FR-056**: System MUST find likely exposure brackets in a chosen set of photos from capture time, exposure settings and, where available, the camera's bracketing metadata. Groups identified from camera metadata MUST be merged without confirmation by default, including after new photos are imported. Users and agents MUST be able to turn this off or extend it to all groups, and to review groups that were not merged. Automatic merging MUST NOT change the source files, ratings or edits, or merge the same group twice.
+- **FR-057**: Users and agents MUST be able to configure bracket detection: the largest time gap, fewest and most frames, smallest exposure step and total range, which exposure settings may vary, and whether camera metadata is used. Every setting MUST have a default and a stated range.
 - **FR-025**: System MUST export AVIF, JPEG XL and gain-map HDR JPEG.
 - **FR-026**: System MUST identify visually similar photos for review, without deleting any.
 

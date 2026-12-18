@@ -20,7 +20,11 @@
 ### III. Independent Roles (NON-NEGOTIABLE)
 
 - The orchestrator MUST NOT edit product code, tests or harnesses.
-- One executor MUST be the only source writer. Writing tasks MUST NOT run in parallel.
+- Every writing task MUST have exactly one executor. Executors MAY write at the same time only in
+  separate worktrees, on lanes that the task graph in tasks.md marks as independent and whose paths
+  do not overlap. At most three MAY run at once.
+- One executor MUST integrate each wave, and only it MAY write files shared between lanes. Nothing is
+  accepted until it is verified on the integrated source.
 - Verification and review MUST use separate fresh-context agents that did not write the change.
 - Source and HEAD MUST stay frozen while a verifier or reviewer reads them.
 
@@ -41,8 +45,9 @@
 ## Architectural & Technical Constraints
 
 - **Go binaries without cgo**: `cmd/yeutad` and `cmd/yeuta` MUST build without cgo. Native RAW
-  decoding, HDR merging, ONNX inference, and image encoding MUST run in the isolated `yeuta-worker`
-  helper process over stdio/files.
+  decoding, HDR merging, ONNX inference, and native image encoding MUST run in the isolated
+  `yeuta-worker` helper process over stdio/files. Pure-Go encoders MAY run in `yeutad` for
+  thumbnails and previews; exports MUST be encoded by the worker.
 - **Framework isolation**: Only `ui/` and `cmd/yeuta/` MAY import `mygo`. The `develop/` package
   MUST perform no I/O and MUST NOT import `mygo`, so server, desktop, and `js/wasm` share identical
   `EditParams`, constants, and shader sources.
@@ -74,4 +79,4 @@
 - Every specification, plan, task list, and independent review MUST check compliance with this
   constitution; any exception MUST be justified in writing and approved by a human.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-18 | **Last Amended**: 2026-12-18
+**Version**: 2.0.0 | **Ratified**: 2026-12-18 | **Last Amended**: 2026-12-18

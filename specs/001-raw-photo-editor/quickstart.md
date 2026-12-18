@@ -1,0 +1,57 @@
+# Quickstart: Validation Guide
+
+Scenarios that show each phase works. The commands are the interface the implementation must provide; none exists yet.
+
+## Prerequisites
+
+- Nix with flakes. `nix develop` provides Go, Rust, PostgreSQL 18, Chromium, Firefox and `exiftool`.
+- A GPU for viewport checks. CPU rendering does not count toward SC-003.
+- Real ARW files from the reference camera, in the modes its configuration lists. Set `YEUTA_SAMPLES` to their directory. They are not committed. Tests that need them fail with a clear message in the full check and are reported as not run in the quick check.
+- Scratch: `${XDG_CACHE_HOME:-$HOME/.cache}/dev-scratch/yeuta/<workspace>/`, for the test database, caches and generated libraries.
+
+## Commands
+
+| Command | Does |
+|---------|------|
+| `just check` | Format, vet, lint and unit tests, cgo-free builds, import boundaries |
+| `just test-db` | Catalog and use-case tests on a temporary PostgreSQL |
+| `just test-parity` | Every use case through HTTP and MCP |
+| `just test-render` | Go and shader comparison, reference images |
+| `just bench` | Measured targets on a generated 100,000-photo catalog |
+| `just e2e` | Server with web and MCP clients. Needs approved resource limits |
+| `just dev` | Temporary database, `yeutad` and the desktop client |
+
+Use only temporary copies of photos. Every E2E run compares original checksums before and after (SC-007).
+
+## Phase 1: Library
+
+1. Start `just dev` and copy 1,000 ARW files into the watched folder. **Expect** all in the grid within 60 seconds, and partly copied files absent until complete.
+2. Rate, flag and filter using only the keyboard, then restart `yeutad`. **Expect** everything kept.
+3. Open web and desktop together and change a rating in one. **Expect** it in the other within 1 second.
+4. Rate 500 photos, tag them, then undo twice. **Expect** both batches reversed. Repeat with one photo's rating changed from the other client before undoing. **Expect** that photo kept and listed.
+5. Drop at least 5 GB of ARW files on the web client. **Expect** every file uploaded and browser memory bounded.
+6. With no UI open, search, tag and undo from an MCP client. **Expect** the same photos as the UI.
+7. Send a request with a foreign `Origin`, and one with a foreign `Host`. **Expect** 403 on API, `/mcp` and static routes.
+8. Add a synthetic camera and lens profile and reload. **Expect** both matched without a rebuild.
+
+## Phase 2: Develop and export
+
+1. Drag exposure on desktop and web. **Expect** SC-003 met, and one history entry per drag.
+2. Save from two clients with the same base revision. **Expect** one success and one conflict, with the unsaved change kept.
+3. Compare fit view and export at the same size. **Expect** SC-006 met.
+4. Change sharpening at 1:1, then export. **Expect** matching pixels before JPEG compression.
+5. From MCP: search, preview, apply, preview, export, poll the job. **Expect** a full-resolution JPEG and an unchanged original.
+6. Kill the worker, then `yeutad`, during an export. **Expect** the job to finish after restart with no partial file.
+
+## Phase 3: Organize and clean up
+
+1. Auto-stack bursts, change a cover, split and unstack. **Expect** ratings, edits and files unchanged.
+2. Remove a photo and rescan. **Expect** it stays out, and returns with its edits when restored.
+3. Delete files, interrupting `yeutad` at each step. **Expect** completion or rollback at startup.
+4. Try deletion with a stale revision, on a read-only root, and through a symlink leaving the root. **Expect** refusal with a reason.
+
+## Phases 4 to 6
+
+- **Color**: SC-010 on the target shots; an old edit renders identically after a new calibration is installed.
+- **HDR**: detect brackets in a set that also has ordinary bursts, change a setting and detect again; import a bracket the camera marked and expect one merged photo without confirmation; merge a handheld bracket and view the export on SDR and HDR displays; a set that cannot be aligned creates no photo.
+- **AI**: mask, denoise and revert, and search by description, with outbound network access blocked.

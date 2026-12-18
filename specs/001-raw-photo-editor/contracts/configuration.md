@@ -1,0 +1,75 @@
+# Contract: Server Configuration and Equipment Profiles
+
+TOML. Unknown keys are errors. `yeutad` reads the main file at startup. Equipment files are read at startup and on reload.
+
+```toml
+listen = "127.0.0.1:8484"
+allowed_hosts = ["127.0.0.1:8484", "localhost:8484"]
+allowed_origins = ["http://127.0.0.1:8484", "http://localhost:8484"]
+database_url_file = "/run/secrets/yeuta-db"
+cache_dir = "/var/cache/yeuta"
+equipment_dir = "/etc/yeuta/equipment"
+
+[[roots]]
+name = "photos"
+path = "/srv/photos"
+read_only = true
+
+[[roots]]
+name = "uploads"
+path = "/srv/uploads"
+upload_target = true
+
+[[export_destinations]]
+name = "default"
+path = "/srv/exports"
+```
+
+Startup fails if roots, cache and export paths overlap, or if there is no upload target or more than one. All file access resolves symlinks and must stay inside its root.
+
+## Camera profile: `equipment/cameras/*.toml`
+
+```toml
+id = "example-camera"
+version = 1
+enabled = true
+raw_extensions = ["arw"]
+
+[match]
+make = "EXAMPLE"
+model = "EXAMPLE-1"
+
+# Optional
+[assets]
+color_profile = "example-camera.dcp"
+noise_profile = "example-camera-noise.json"
+looks = []
+```
+
+## Lens profile: `equipment/lenses/*.toml`
+
+```toml
+id = "example-35mm"
+version = 1
+enabled = true
+
+[match]
+lens_name = "Example 35mm F1.8"
+camera = "example-camera" # optional
+
+# Optional
+[correction]
+source = "lensfun" # or "metadata", "file"
+```
+
+## Look: `equipment/looks/*.toml`
+
+Fields and built-in looks: [looks.md](./looks.md). Versions, validation and reloading work as for profiles.
+
+## Rules
+
+- Matching ignores case and surrounding spaces. A lens profile that names a camera wins over one that does not. Two equally specific matches are an error on both files.
+- An invalid file is reported by `list_equipment`. Other files load. If a reload breaks a profile that was valid, its last valid version stays active.
+- Changed content needs a higher `version`. Versions used by edits are kept in `calibrations`.
+- Reloading re-matches existing photos, which enables Develop for newly covered cameras.
+- Asset paths are relative to the equipment directory and cannot leave it.

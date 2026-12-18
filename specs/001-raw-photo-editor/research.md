@@ -1,0 +1,129 @@
+# Research: Yeuta RAW Photo Library and Editor
+
+**Date**: 2026-12-18 | **Plan**: [plan.md](./plan.md)
+
+Checked against source: mygo `803ebee` (28 commits after `v1.0.0-beta.14`), MCP Go SDK `v1.9.1` and its `main` at `508fb68`, LibRaw changelog and camera list. Statements marked **[unverified]** need the named spike. Where this file differs from [design.md](./design.md), this file applies.
+
+## Corrections to design.md
+
+| # | design.md | Correction |
+|---|-----------|------------|
+| C1 | Linux desktop draws with OpenGL | mygo draws with Vulkan on Linux, and on the CPU where no GPU device is found. The earlier spike's slow Chromium/Vulkan result does not predict native Vulkan. Spike S2 measures it. |
+| C2 | Web upload uses `OnFileDrop` | mygo's web backend calls `arrayBuffer()` on every dropped file, copies it into Go memory and keeps the last 16 drops. See R5. |
+| C3 | Identity is a content hash taken at ingest | Hashing whole files before showing them reads the entire shoot, which puts SC-001 at risk. See R6. |
+| C4 | Undo skips photos whose revision changed | Undo itself raises the revision, so a second consecutive undo would always be skipped. See R8. |
+| C5 | MCP tool list | No tool for filter counts, collection rename/delete, lens override, edit upgrade, listing jobs, operations or tags, or export destinations. Added in [contracts/use-cases.md](./contracts/use-cases.md). |
+
+## R1. Toolchain and versions
+
+- **Decision**: Go 1.27.x, Rust stable, PostgreSQL 18, supplied by a Nix flake dev shell. mygo is pinned to the exact `803ebee` pseudo-version.
+- **Rationale**: mygo's `go.mod` requires Go 1.27.3, which nixpkgs has. The development host has no Go, Rust or PostgreSQL installed. PostgreSQL 19.0 is one month old, and nixpkgs still has a release candidate.
+- **Rule**: never use `go get mygo@latest`. The module proxy resolves it to `v0.11.1`, not the 1.0 beta line.
+- **Alternatives**: containers for development (poor fit for a GPU desktop app); PostgreSQL 19 (no feature needed).
+
+## R2. Database access
+
+- **Decision**: `pgx/v5` with handwritten SQL, `goose` with embedded SQL migrations, and a small typed filter compiler.
+- **Rationale**: dynamic filters, `LISTEN`, `COPY` and array parameters are direct in pgx. All are pure Go.
+- **Alternatives**: an ORM (obscures locking); sqlc (does not cover the dynamic filter query, so there would be two styles).
+
+## R3. MCP revisions
+
+- **Decision**: official Go SDK `v1.9.1`, one `/mcp` endpoint with `Stateless: true`.
+- **Rationale**: the SDK supports `2026-07-28`, `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05`. It accepts `2026-07-28` over HTTP only in stateless mode, and gives older clients a temporary session per request. This answers the open question in design section 8.
+- **Consequence**: no server-to-client requests. Progress is polled through `get_job`. Tools carry all state in arguments.
+- **Alternatives**: two endpoints (unneeded); stateful mode (rejects the newest revision).
+
+## R4. HTTP, events and browser protection
+
+- **Decision**: `net/http`, JSON, SSE for events. Own middleware checks `Host` and `Origin` on every route and method.
+- **Rationale**: Go's `http.CrossOriginProtection` lets safe methods through and does not check `Host`, so it does not stop DNS rebinding reads.
+- **Detail**: `NOTIFY` payloads are limited to under 8,000 bytes, so batch events are split into ID chunks. SSE clients refetch after reconnecting; there is no replay.
+- **Alternatives**: WebSocket (two-way channel not needed); gRPC-web (extra proxy and tooling).
+
+## R5. Web file drop
+
+- **Decision**: in the `js/wasm` build, `cmd/yeuta` installs a capture-phase DOM `drop` listener. It stops the event before mygo reads the files, keeps the browser `File` objects and uploads them one at a time with `fetch`, which streams from disk. The drop position is matched against the bounds of registered targets. Desktop uses `OnFileDrop`, which supplies paths.
+- **Rationale**: a 500-photo shoot is many gigabytes, beyond wasm's 4 GB address space.
+- **Risk**: mygo must also see the drag end, or its highlight stays on. Spike S1 tests this. If the listener cannot coexist, the fallback is an upstream mygo change that exposes `File` handles.
+- **Alternatives**: limit drops to a few files (fails Story 7, scenario 7).
+
+## R6. Photo identity and fast ingest
+
+- **Decision**: two keys.
+  - `quick_key`: SHA-256 over file size, first 1 MiB and last 1 MiB. Computed before display.
+  - `content_hash`: SHA-256 of the whole file. Computed in the background, or while streaming an upload.
+- **Rule**: equal files always have equal quick keys. A file whose quick key is new is therefore new, and is shown immediately. If the quick key exists, the full hashes are compared before anything is shown. No later merging of photos is needed, and removed photos never reappear briefly.
+- **Detail**: an advisory lock on `quick_key` covers two identical files arriving together. Opening a photo in Develop moves its full hash to the front, because render cache keys use it.
+- **Alternatives**: full hash first (reads all bytes before display); quick key only (not proof of identity, required by FR-006 and deletion).
+
+## R7. Watching folders
+
+- **Decision**: `fsnotify` plus a periodic rescan. A file is complete when its size and modification time are stable for 2 seconds and its TIFF structure and preview range parse.
+- **Rationale**: network mounts do not deliver reliable inotify events, and queues overflow. A truncated file that stays stable is listed with an error and retried when it changes.
+
+## R8. Undo
+
+- **Decision**: each operation item stores the fields it touched with their values before and after. Undo restores a photo only if those fields still hold the "after" value; redo is the reverse. Edits compare parameters, not revision numbers.
+- **Rationale**: consecutive undos work, and an unrelated change does not block undo. A change made elsewhere to the same field is kept and listed, as Story 7 requires.
+- **Trade-off**: a field changed elsewhere and then changed back counts as unchanged.
+- **Alternatives**: revision comparison (C4).
+
+## R9. RAW decoding
+
+- **Decision**: LibRaw 0.22.x behind a small C++ shim in the Rust worker. Output is camera-space linear RGB with black level removed. White balance used during demosaicing is divided out again.
+- **Rationale**: LibRaw lists the reference camera. The `libraw-rs` crate was last updated in 2021, so it is not used.
+- **Risk**: reduced-size lossless variants may not contain full Bayer data **[unverified]**; the spec then disables Develop with a reason. Spike S3 covers the two tested modes.
+- **Fallback**: `rawler` 0.8, if it passes the same samples.
+
+## R10. Viewport
+
+- **Decision**: mygo `ui/shader`, as in design section 6. Confirmed: four image inputs per shader, reusable uniform values without per-frame maps, and CPU drawing when no GPU exists.
+- **Gate**: S2 must meet SC-003 on native Linux, Chromium and Firefox before Phase 2 starts. Safari and an integrated GPU are measured when the owner provides the devices.
+- **Fallback**: the design's Rust wasm threads, or a framework review. That is a human decision.
+
+## R11. Image encoding
+
+- **Decision**: exports (JPEG, later AVIF, JPEG XL and gain maps) are encoded by the worker. Grid thumbnails and agent previews use Go's standard `image/jpeg`.
+- **Rationale**: constitution 1.0.1 isolates native encoding and allows pure-Go encoders for thumbnails and previews. The standard library encoder is pure Go and keeps Phase 1 free of the worker.
+- **Thumbnails**: 512 px long edge, made from the embedded preview, so the grid does not decode large previews in wasm.
+
+## R12. Tests and E2E
+
+- **Decision**: real PostgreSQL 18 started per test run in scratch; `ui.Tester` for UI logic; Chromium and Firefox for web E2E; a standard MCP client for agent E2E; desktop checked in a real window.
+- **Resources**: approved limits are in [plan.md](./plan.md#e2e-resources). E2E stacks run through `agent-job run --e2e yeuta-fullstack`, which must be installed on the test host.
+
+## R13. Later phases
+
+These choices need inputs that do not exist yet. Each has a default and is decided at the phase's entry gate.
+
+| Phase | Default | Decided by |
+|-------|---------|------------|
+| 3 | 64-bit DCT perceptual hash of the preview; compare within time and camera buckets | Precision on a real burst set |
+| 4 | `dcamprof` dual-illuminant profile, Lensfun or ARW lens data, 33-point LUTs | Owner's calibration shots; SC-010 |
+| 5 | `libultrahdr`, `libavif`, `libjxl` in the worker | Round-trip tests. HDR viewport needs its own spike and is dropped from the phase if mygo has no path |
+| 6 | ONNX Runtime; SAM 2 and BiRefNet masks, NAFNet denoise, SigLIP with `pgvector` | License review of code and weights, then quality on real files |
+
+## R14. Reference equipment
+  
+  - **Decision**: tests, targets and calibration use one reference camera and a few lenses, named in a private configuration file and not in this repository.
+  - Each lens is matched by its EXIF lens name. A lens used with a teleconverter gets its own profile, because the teleconverter changes the corrections.
+  
+  ## Spikes (milestone M0)
+
+Throwaway code in scratch. Results are recorded here.
+
+| Spike | Question | Pass |
+|-------|----------|------|
+| S1 Grid | Do box selection, `Reorder` and cell `DragFrom` coexist? Does R5 work in browsers? | All gestures work on Linux desktop, Chromium and Firefox. Dropping 5 GB keeps wasm memory bounded |
+| S2 Viewport | Frame time and input-to-display time per platform; histogram at 256 px | SC-003 |
+| S3 Decode | Which of the reference camera's compression modes decode, and how fast? | Lossless L and uncompressed decode at full size; 2048 px proxy within 2 s |
+
+Phase 1 can start without S2 and S3.
+
+**Samples for S3**: the reference configuration lists real files and the RAW modes to test. Modes without samples are documented as untested. Tests use copies in `YEUTA_SAMPLES`, never the original folders.
+
+Two facts from the checked files affect the decoder and ingest:
+
+- Lossless compressed ARW files store a padded, tiled container around a smaller image. Use the image size, not the container size.
+- A file can have a 16:9 embedded JPEG beside a full-height RAW. The preview can therefore show less than the RAW.
