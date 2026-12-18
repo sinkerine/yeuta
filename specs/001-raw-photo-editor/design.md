@@ -11,7 +11,7 @@ mygo facts were checked against [egoist/mygo](https://github.com/egoist/mygo) at
 | Local SQLite through the mygo plugin | PostgreSQL, owned by a server | Several clients share one catalog |
 | Single desktop app | `yeutad` server with web and desktop clients | Browsers cannot open PostgreSQL connections or read server files |
 | UI only | UI and MCP over one service layer | External agents are first-class clients |
-| One hard-coded body and lens set | Equipment profiles; one configured reference set is tested | Other equipment can be added by configuration |
+| One hard-coded body and lens set | Equipment profiles; one reference set is tested | Other equipment can be added by configuration |
 | LibRaw, ONNX etc. in mygo native modules | Helper worker process on the server | Decoding now runs on the server, which is not a mygo app |
 | Goroutine-rendered viewport, `wgpu` later | GPU shaders through mygo's `ui/shader` from the first Develop release | Parallel on web and desktop; see section 6 |
 | `ui.SplitView`, `ui.Chart` | `ui.Split`, package `ui/chart` | Actual mygo names |
@@ -125,7 +125,7 @@ Profiles are files in a server configuration directory, one per camera or lens. 
 | Color profile, looks (optional) | Distortion, vignetting and CA data (optional) |
 | Noise profile and gain-switch ISOs (optional) | |
 
-- The repository ships example profiles only. Profiles for the reference camera and lenses are private configuration, and only they have test samples.
+- The repository ships profiles for the reference camera and lenses, listed in research.md R14. Only they have test samples.
 - Camera-specific values stay in profiles or come from the decoder. Code must not branch on a camera model.
 - Black level, white level and the Bayer pattern come from the decoder, not from profiles.
 - A camera without its own color profile uses the decoder's color matrix.

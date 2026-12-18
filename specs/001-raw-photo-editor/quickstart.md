@@ -6,7 +6,7 @@ Scenarios that show each phase works. The commands are the interface the impleme
 
 - Nix with flakes. `nix develop` provides Go, a C/C++ toolchain, PostgreSQL 18, Chromium, Firefox and `exiftool`.
 - A GPU for viewport checks. CPU rendering does not count toward SC-003.
-- Real ARW files from the reference camera, in the modes its configuration lists. Set `YEUTA_SAMPLES` to their directory. They are not committed. Tests that need them fail with a clear message in the full check and are reported as not run in the quick check.
+- Real ARW files from the reference camera, in the modes listed in research.md R14. Set `YEUTA_SAMPLES` to their directory. They are not committed. Tests that need them fail with a clear message in the full check and are reported as not run in the quick check.
 - Scratch: `${XDG_CACHE_HOME:-$HOME/.cache}/dev-scratch/yeuta/<workspace>/`, for the test database, caches and generated libraries.
 
 ## Commands

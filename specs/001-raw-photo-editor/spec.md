@@ -12,7 +12,7 @@
 
 ## Scope
 
-For one photographer working from several clients. Camera bodies and lenses are configurable through profiles. All tests and targets use one reference set: one camera and a few lenses, named in the owner's private configuration. Other equipment can be configured but is not tested.
+For one photographer working from several clients. Camera bodies and lenses are configurable through profiles. All tests and targets use one reference set: one camera and a few lenses, listed in [research R14](./research.md#r14-reference-equipment). Other equipment can be configured but is not tested.
 
 ### Phases
 
@@ -382,7 +382,7 @@ The photographer copies a shoot to a Linux laptop and culls, edits and exports i
 
 **Calibration, color, HDR and formats**
 
-- **FR-022**: System MUST apply the color profile of the photo's camera, when it has one, and correct distortion, vignetting and lateral chromatic aberration for calibrated lenses. Calibration for the reference set is kept in the owner's configuration.
+- **FR-022**: System MUST apply the color profile of the photo's camera, when it has one, and correct distortion, vignetting and lateral chromatic aberration for calibrated lenses. Calibration for the reference set is included.
 - **FR-023**: Users MUST be able to apply looks with adjustable strength.
 - **FR-058**: System MUST ship a set of built-in looks styled after well-known camera brands, with a Standard look as the default of every brand, and let the owner add more through configuration. No look is applied by default.
 - **FR-052**: Users MUST be able to adjust vibrance, saturation, hue, saturation and luminance per color range, and a tone curve for all channels or each one.

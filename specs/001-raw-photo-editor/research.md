@@ -106,8 +106,14 @@ These choices need inputs that do not exist yet. Each has a default and is decid
 
 ## R14. Reference equipment
 
-- **Decision**: tests, targets and calibration use one reference camera and a few lenses, named in a private configuration file and not in this repository.
-- Each lens is matched by its EXIF lens name. A lens used with a teleconverter gets its own profile, because the teleconverter changes the corrections.
+- **Decision**: tests, targets and calibration use one reference set. Other documents say "reference camera" and "reference lenses", so the set can change here alone.
+- **Camera**: Sony A7C II (`ILCE-7CM2`), in lossless compressed L and uncompressed RAW.
+- **Lenses**, matched by EXIF lens name:
+  - `16-28mm F2.8 DG DN | Contemporary 022`
+  - `FE 35mm F1.4 GM`
+  - `FE 24-70mm F2.8 GM II`
+  - `FE 70-200mm F2.8 GM OSS II`, with a separate profile for use with the 2x teleconverter, which changes the corrections
+  - `E 28-200mm F2.8-5.6 A071`
 
 ## R15. Real brackets
 
@@ -166,7 +172,7 @@ Throwaway code in scratch. Results are recorded here.
 
 Phase 1 can start without S2 and S3.
 
-**Samples for S3**: the reference configuration lists real files and the RAW modes to test. Modes without samples are documented as untested. Tests use copies in `YEUTA_SAMPLES`, never the original folders.
+**Samples for S3**: the private test configuration lists real files in the RAW modes named in R14. Modes without samples are documented as untested. Tests use copies in `YEUTA_SAMPLES`, never the original folders.
 
 Two facts from the checked files affect the decoder and ingest:
 

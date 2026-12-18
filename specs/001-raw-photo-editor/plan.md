@@ -104,10 +104,11 @@ api/                     # Request, result and filter types shared with the clie
 develop/                 # EditParams, Go engine, histogram, shader source
 client/                  # API client
 ui/                      # mygo views
-equipment/               # Shipped reference profiles
+equipment/               # Reference profiles and built-in looks
 tests/                   # parity, e2e, render and bench
 packaging/               # systemd user service for yeuta-local
-flake.nix, justfile, AGENTS.md
+reference.example.toml   # Placeholder for the private test configuration
+flake.nix, justfile, AGENTS.md, LICENSE (MIT)
 ```
 
 **Structure Decision**: design section 3, plus four packages. `internal/host/` and `internal/local/` let the same file code run on the server and on a laptop. `api/` lets `client/` share types without importing server packages into wasm. `internal/storage/` gives path confinement a single implementation. Tests for one package sit beside it; `tests/` holds only tests across packages.
@@ -145,7 +146,7 @@ M4, M5 and M6 can be reordered, as long as M5 follows M3.2. SC-007 and SC-016 ar
 | M2.4 | `yeuta-travel` declaration below in the root `AGENTS.md` |
 | M3.2 | Originals backed up outside Yeuta's reach; tests use temporary libraries only |
 | M4 | Color target and lens grid shots |
-| M5 | M3.2 finished. Copies of real brackets in `YEUTA_SAMPLES`; the reference configuration lists them |
+| M5 | M3.2 finished. Copies of real brackets in `YEUTA_SAMPLES`; the private test configuration lists them |
 | M6 | Noise calibration frames and approved model licenses |
 
 ### E2E resources
@@ -185,6 +186,7 @@ Approved by the owner on 2026-12-18. M0 adds this declaration to the root `AGENT
 | Waiting changes are lost, repeated or reordered | Change IDs recorded by the server in the same transaction, and tests that cut the connection at every step |
 | Laptop files deleted before the server has them | Shown as missing, never as deleted. "On server" appears only after the whole file was compared |
 | Viewport is slow or wrong on the AMD laptop, which no test covers | Standard Vulkan only, the same shader checked on a software Vulkan driver, a CPU fallback, and the owner's check on the laptop before accepting the MVP |
+| Private details reach the public repository | Paths, sample files and hosts live in an untracked file, and `just check` searches tracked files for them |
 | Grid gestures conflict | S1; otherwise handle reordering through the cell drag |
 | Go and shader engines drift apart | Comparison tests for every engine version on each change |
 | Moving or deletion loses data | Intent record, rename without overwriting, verified copy between filesystems, root confinement and interruption tests |

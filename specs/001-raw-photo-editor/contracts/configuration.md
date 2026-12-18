@@ -55,6 +55,22 @@ path = "/home/me/Pictures/exports"
 - Root and destination names must not be used by another computer. The cache and the buffer are kept in the user's XDG cache and state directories.
 - Equipment profiles come from the server and are cached.
 
+## Test configuration (development only)
+
+Sample files, folders and hosts differ for each developer. They are described in `~/.config/yeuta/reference.toml`, or the file named by `YEUTA_REFERENCE`, which is never committed. The repository has `reference.example.toml` with placeholder values. The reference camera and lenses are public and listed in [research R14](../research.md#r14-reference-equipment).
+
+```toml
+samples_dir = "/path/to/copies"   # sets YEUTA_SAMPLES
+source_folders = ["/path/to/originals"]   # read-only
+test_host = "example-host"
+
+[samples]
+lossless_l = ["/path/to/copies/sample.arw"]
+```
+
+- Without this file, tests use synthetic files and report the checks that need real ones as not run. The full check fails instead.
+- `just check` fails if a tracked file contains a path or the host name from this file.
+
 ## Camera profile: `equipment/cameras/*.toml`
 
 ```toml
