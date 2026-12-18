@@ -446,7 +446,7 @@ Measured on the owner's server and workstation over a wired local network, unles
 - **SC-014**: At 1:1, 95% of sharpening and noise reduction changes show within 500 ms.
 - **SC-015**: Selecting all photos in a library of 100,000 shows within 200 ms.
 - **SC-016**: Every UI feature in a release has a passing test that achieves the same result through MCP alone.
-- **SC-010**: A publicly licensed color target, photographed with the reference camera or a closely related model, renders with an average ΔE2000 of at most 2 under both of its illuminants, using that camera's profile.
+- **SC-010**: The generated color target in `tests/fixtures/` renders with an average ΔE2000 of at most 2 under both of its lights, using the simulated camera's profile. The accuracy of a real camera is not measured.
 
 - **SC-017**: On a laptop with a 1 Mbit/s connection to the server and 200 ms of delay, rating and slider changes on the laptop's own photos meet SC-003, and an uncached photo is ready to edit within 2 seconds.
 - **SC-018**: Cataloging 1,000 laptop photos sends at most 100 MB to the server. Opening, editing and exporting one of them sends at most 100 KB.

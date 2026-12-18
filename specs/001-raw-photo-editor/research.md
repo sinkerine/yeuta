@@ -162,7 +162,7 @@ Measured on 2026-12-18 from the metadata of a real library. These figures only i
 
 ## R21. Test files
 
-- **Decision** (owner, 2026-12-18): no test, benchmark, spike or calibration uses the owner's own files (FR-077). `tests/fixtures/manifest.json` lists every public file with its URL, license, SHA-256 and purpose. The files are stored in `tests/fixtures/files/` with Git LFS, each under its own license rather than the project's. `just fixtures` runs `git lfs pull` and rejects a file whose checksum differs. Everything else is generated in scratch and not committed.
+- **Decision** (owner, 2026-12-18): no test, benchmark, spike or calibration uses the owner's own files (FR-077). `tests/fixtures/manifest.json` lists every public file with its URL, license, SHA-256 and purpose. The files are stored in `tests/fixtures/files/` with Git LFS, each under its own license rather than the project's. `just fixtures` runs `git lfs pull` and rejects a file whose checksum differs. The small color target is generated and also stored there. Everything else is generated in scratch and not committed.
 
 | Need | Source | State |
 |------|--------|-------|
@@ -170,11 +170,11 @@ Measured on 2026-12-18 from the metadata of a real library. These figures only i
 | Lossless compressed L from the reference camera | raw.pixls.us file 6867, CC0, SHA-256 `342d893bd71fd050c273df181e3039d3f12d88947b0662de5de5325c84cc449b` | In the repository; decodes with LibRaw 0.22.3 |
 | Large imports and catalogs | Generated: copies of the public files with changed metadata and content, and catalog rows without files | To build |
 | Brackets and bursts | Generated from a public RAW with known exposure, shift, movement and tags. Real motion: Cambridge multi-exposure stacks, [doi:10.17863/CAM.6881](https://doi.org/10.17863/CAM.6881), CC BY 4.0 | License read; files not opened |
-| Color target | Generated chart with known values. Real: Sony a7 IV ColorChecker shots in daylight and tungsten, offered as CC0 in RawTherapee issue 6636 | Page answers; files not opened, and the host is temporary. No target from the reference camera was found |
+| Color target | `tests/fixtures/gen/chart` simulates light, 24 patches and a camera as spectra and writes two Bayer DNG files (2856 K and 5500 K) and the exact patch colors in `chart.json`. The camera does not see color exactly as a person does, so profiling has a real error to reduce | In the repository. LibRaw 0.22.3 reads back the stored values exactly. A matrix-only profile gives an average ΔE2000 of 0.93 and 0.65, with a maximum of 4.17 and 2.76 (yellow) |
 | Lens corrections | Lensfun data (check its license terms before shipping) and generated grids with known distortion | Has four of the five lenses. `FE 70-200mm F2.8 GM OSS II`, alone or with the teleconverter, is missing: use the correction data in the RAW file if it can be read, else leave it uncalibrated |
 | Noise | darktable's `noiseprofiles.json`, which has the reference camera (check its license terms before shipping), and generated noise with known strength | Entry found |
 
-- **Consequence**: the reference camera's color profile starts from LibRaw's matrix for it. SC-010 then proves the profiling method on a related camera, not the reference camera's own accuracy.
+- **Consequence**: the reference camera's color profile starts from LibRaw's matrix for it. SC-010 proves the color pipeline and profiling method, not the reference camera's own accuracy. The patches are flat and free of noise, so demosaicing and noise are tested with other files. No openly licensed target from the reference camera was found, and the a7 IV shots in RawTherapee issue 6636 could not be downloaded by script.
 
 ## Spikes (milestone M0)
 

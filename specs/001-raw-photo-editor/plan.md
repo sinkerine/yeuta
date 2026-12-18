@@ -145,7 +145,7 @@ M4, M5 and M6 can be reordered, as long as M5 follows M3.2. SC-007 and SC-016 ar
 | First E2E run, at the end of Phase 1 | Declaration below in the root `AGENTS.md`, checked with `agent-job estimates` |
 | M2.4 | `yeuta-travel` declaration below in the root `AGENTS.md` |
 | M3.2 | Originals backed up outside Yeuta's reach; tests use temporary libraries only |
-| M4 | Public color target in Git LFS with its license recorded (T122) |
+| M4 | None. The generated color target is in the repository |
 | M5 | M3.2 finished. Generated brackets and public stacks from R21 |
 | M6 | Approved model licenses |
 

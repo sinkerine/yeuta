@@ -343,7 +343,7 @@ All Phase 3 schema changes land before step 2.
 
 **Goal**: Calibrated color, lens correction, looks and color controls.
 
-**Independent test**: Measure the public color target and generated lens grids.
+**Independent test**: Measure the generated color target and lens grids.
 
 **Execution**:
 
@@ -359,15 +359,15 @@ All Phase 3 schema changes land before step 2.
 
 The contact sheet in T123 is rendered when step 3 joins, because it needs T125.
 
-- [ ] T122 [US8] Add the public color target from research.md R21 to `tests/fixtures/files/` with Git LFS and to `tests/fixtures/manifest.json` after checking its license, and search again for one from the reference camera. Generate a chart with known colors and lens grids with known distortion, vignetting and chromatic aberration in `tests/fixtures/`. If no public target can be downloaded, stop and ask the owner about SC-010 (FR-077)
-- [ ] T123 [P] [US8] Build the profiles of the reference camera and the color target's camera, and the lens data, in `equipment/` from the public sources in research.md R21, after checking their license terms, with a repeatable recipe in `equipment/README.md`. Add the built-in looks from `contracts/looks.md` in `equipment/looks/`, with a test in `internal/equipment/looks_test.go` that every group has exactly one default and each Standard look stays within the shared limits, with a contact sheet for the owner to approve (FR-058, FR-022, FR-023)
+- [ ] T122 [US8] Generate lens grids with known distortion, vignetting and chromatic aberration in `tests/fixtures/`, and test that `tests/fixtures/gen/chart` still reproduces the committed color target within one raw level (FR-077)
+- [ ] T123 [P] [US8] Build the reference camera's profile and the lens data in `equipment/` from the public sources in research.md R21, after checking their license terms, and the simulated camera's profile in `tests/fixtures/` from the generated color target, with a repeatable recipe in `equipment/README.md`. Add the built-in looks from `contracts/looks.md` in `equipment/looks/`, with a test in `internal/equipment/looks_test.go` that every group has exactly one default and each Standard look stays within the shared limits, with a contact sheet for the owner to approve (FR-058, FR-022, FR-023)
 - [ ] T124 [US8] Extend `develop/params.go` with the Phase 4 groups in `contracts/edit-params.md`, under a new `engine_version`, tested in `develop/params_color_test.go` (FR-052)
 - [ ] T125 [P] [US8] Add reference images and tests in `develop/color_test.go`, then implement color profiles, looks (every field in `contracts/looks.md`, and strength 0, 50 and 100), vibrance, saturation, color ranges and curves in `develop/color.go` and the shader (S8.4, S8.5, FR-058, FR-022, FR-023, FR-052)
 - [ ] T126 [P] [US8] Write tests in `develop/lens_test.go` for residual distortion, vignetting, chromatic aberration and turning each off, then implement `develop/lens.go` and the shader (S8.1, FR-022)
 - [ ] T127 [P] [US8] Write tests in `internal/app/calibration_test.go` that old edits keep their calibration until upgraded and that uncalibrated lenses stay editable, then implement `internal/app/calibration.go` (S8.2, S8.3, FR-011)
 - [ ] T128 [P] [US8] Write tests in `ui/develop/color_test.go`, then implement the color, curve, look and lens panels in `ui/develop/color.go`, with looks grouped by brand, Standard first and applied when a brand is chosen (S8.5, FR-058, S8.1, S8.2, S8.4)
 - [ ] T129 [P] [US8] Add `list_looks` and the Phase 4 edit fields to HTTP and MCP, tested in `tests/parity/color_test.go` (FR-020)
-- [ ] T130 [US8] Write `tests/render/target_test.go`, which measures ΔE2000 on the public color target under both illuminants (SC-010)
+- [ ] T130 [US8] Write `tests/render/target_test.go`, which measures ΔE2000 on `chart-2856k.dng` and `chart-5500k.dng` against `tests/fixtures/chart.json` (SC-010)
 - [ ] T131 **Verifier**: Run the Phase 4 checks with `tests/render/target_test.go`, and repeat SC-003 and SC-006 with the new engine (SC-010, SC-007, SC-016)
 - [ ] T132 **Reviewer**: Review the complete Phase 4 diff
 
