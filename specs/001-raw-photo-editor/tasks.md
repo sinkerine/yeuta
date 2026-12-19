@@ -101,15 +101,15 @@ Using the queue for scans and hashing (T021) is connected when T020 joins.
 | 2 | T032 → T033 → T034 → T035 → T036 |  |
 | 3 | T037 |  |
 
-- [ ] T029 [P] [US6] Write table tests in `internal/catalog/filter_test.go` for every field in `contracts/filter.md` alone and combined, ranges, text and filter values, then implement `internal/catalog/filter.go` (S6.1, S6.2, S6.3, FR-039, FR-040, FR-041, FR-042)
-- [ ] T030 [P] [US6] Write tests in `internal/catalog/sort_test.go` for each Phase 1 sort in both directions with ties, then implement `internal/catalog/sort.go` (FR-043)
-- [ ] T031 [P] [US7] Write tests in `internal/app/operations_test.go` for consecutive undo, redo, one operation spanning several requests, photos changed elsewhere, and the same `change_id` sent twice, also at the same time, then implement `internal/app/operations.go` (S7.8, FR-048)
-- [ ] T032 [US7] Write tests in `internal/app/target_test.go` for every rule in `contracts/targets.md`: a missing target, one folder beside a similarly named one, subfolders on and off, a narrowing filter, the direct and job responses, photos with copies in two folders, photos added after the request, the photo limit, and `dry_run` changing nothing. Implement `internal/app/target.go` (S4.9, S7.9, FR-061, FR-062)
-- [ ] T033 [US1] Write tests in `internal/app/photos_test.go` for rating, flag, label and tag updates, partial failures and the 1,000-photo limit, then implement `internal/app/photos.go` (S1.4, FR-005, E08, E17)
-- [ ] T034 [US6] Write tests in `internal/app/collections_test.go` for manual and smart collections that stay current, and for the affected count before renaming, merging or deleting a tag, then implement `internal/app/collections.go` and `internal/app/tags.go` (S6.5, FR-005)
-- [ ] T035 [US6] Add the routes for this milestone in `internal/httpapi/`, with conflict and validation tests in `internal/httpapi/organize_test.go`
-- [ ] T036 Write benchmarks in `tests/bench/catalog_test.go` for filter changes on 100,000 photos and for rating and tagging 1,000 photos (SC-002, SC-013)
-- [ ] T037 **Verifier**: Run the M1.2 checks and measure SC-002 and the server part of SC-013 with `just bench` (SC-002)
+- [X] T029 [P] [US6] Write table tests in `internal/catalog/filter_test.go` for every field in `contracts/filter.md` alone and combined, ranges, text and filter values, then implement `internal/catalog/filter.go` (S6.1, S6.2, S6.3, FR-039, FR-040, FR-041, FR-042)
+- [X] T030 [P] [US6] Write tests in `internal/catalog/sort_test.go` for each Phase 1 sort in both directions with ties, then implement `internal/catalog/sort.go` (FR-043)
+- [X] T031 [P] [US7] Write tests in `internal/app/operations_test.go` for consecutive undo, redo, one operation spanning several requests, photos changed elsewhere, and the same `change_id` sent twice, also at the same time, then implement `internal/app/operations.go` (S7.8, FR-048)
+- [X] T032 [US7] Write tests in `internal/app/target_test.go` for every rule in `contracts/targets.md`: a missing target, one folder beside a similarly named one, subfolders on and off, a narrowing filter, the direct and job responses, photos with copies in two folders, photos added after the request, the photo limit, and `dry_run` changing nothing. Implement `internal/app/target.go` (S4.9, S7.9, FR-061, FR-062)
+- [X] T033 [US1] Write tests in `internal/app/photos_test.go` for rating, flag, label and tag updates, partial failures and the 1,000-photo limit, then implement `internal/app/photos.go` (S1.4, FR-005, E08, E17)
+- [X] T034 [US6] Write tests in `internal/app/collections_test.go` for manual and smart collections that stay current, and for the affected count before renaming, merging or deleting a tag, then implement `internal/app/collections.go` and `internal/app/tags.go` (S6.5, FR-005)
+- [X] T035 [US6] Add the routes for this milestone in `internal/httpapi/`, with conflict and validation tests in `internal/httpapi/organize_test.go`
+- [X] T036 Write benchmarks in `tests/bench/catalog_test.go` for filter changes on 100,000 photos and for rating and tagging 1,000 photos (SC-002, SC-013)
+- [X] T037 **Verifier**: Run the M1.2 checks and measure SC-002 and the server part of SC-013 with `just bench` (SC-002)
 
 ## M1.3: Agent Access (Story 4)
 
