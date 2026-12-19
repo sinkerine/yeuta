@@ -89,7 +89,7 @@ func start(t testing.TB, ctx context.Context, data, password string) (string, bo
 	}
 	dsn := (&url.URL{Scheme: "postgres", User: url.UserPassword("postgres", password), Host: net.JoinHostPort("127.0.0.1", port), Path: "/postgres", RawQuery: "sslmode=disable"}).String()
 	var log serverLog
-	server := exec.Command("postgres", "-D", data, "-h", "127.0.0.1", "-p", port, "-k", "", "-c", "fsync=off", "-c", "shared_buffers=16MB", "-c", "max_connections=20")
+	server := exec.Command("postgres", "-D", data, "-h", "127.0.0.1", "-p", port, "-k", "", "-c", "fsync=off", "-c", "shared_buffers=16MB", "-c", "max_connections=100")
 	server.Stdout, server.Stderr = &log, &log
 	if err := server.Start(); err != nil {
 		t.Fatalf("start postgres: %v", err)

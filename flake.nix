@@ -11,7 +11,8 @@
       devShells.${system}.default = pkgs.mkShell {
         packages = with pkgs; [
           go_1_27 git git-lfs gcc pkg-config postgresql_18
-          chromium firefox exiftool just golangci-lint
+          chromium firefox chromedriver geckodriver exiftool just golangci-lint
+          xorg-server xdotool imagemagick tesseract
           gtk4 webkitgtk_6_0 vulkan-loader vulkan-tools
         ];
 
