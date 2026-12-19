@@ -26,7 +26,8 @@ fixtures:
     YEUTA_CHECK_QUICK=0 go test -count=1 -v ./tests -run '^TestFixtures$'
 
 # Catalog and use-case tests on a temporary PostgreSQL.
-test-db: (_unavailable "M1.1")
+test-db:
+    go test -count=1 ./internal/catalog/... ./internal/app/...
 
 # HTTP and MCP parity tests.
 test-parity: (_unavailable "M1.3")

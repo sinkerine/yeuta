@@ -1,0 +1,135 @@
+// Package storage confines server and desktop file access to configured roots.
+package storage
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+
+	"golang.org/x/sys/unix"
+)
+
+// ErrStorageFull identifies an operation that ran out of disk space.
+var ErrStorageFull = errors.New("storage full")
+
+// Root exposes confined reads and creation, but no operations that change existing files.
+type Root struct {
+	dir *os.Root
+}
+
+// OpenRoot opens a trusted directory from configuration. The caller must close it.
+func OpenRoot(path string) (*Root, error) {
+	dir, err := os.OpenRoot(path)
+	if err != nil {
+		return nil, err
+	}
+	return &Root{dir: dir}, nil
+}
+
+func (r *Root) Close() error { return r.dir.Close() }
+
+// Open opens a root-relative path for reading.
+func (r *Root) Open(name string) (*os.File, error) { return r.dir.Open(name) }
+
+// Stat reports file information for a root-relative path.
+func (r *Root) Stat(name string) (fs.FileInfo, error) { return r.dir.Stat(name) }
+
+// FS exposes read-only traversal of the root.
+func (r *Root) FS() fs.FS { return r.dir.FS() }
+
+// CreateAtomic streams src into a new file in an existing directory. It syncs the
+// data before publishing and the parent directory afterwards. If the directory
+// sync fails, it returns an error and leaves the published file in place. It
+// uses permissions 0666 subject to the umask and returns fs.ErrExist if the
+// destination already exists (including a symlink). Call it only for configured
+// writable destinations.
+// Cancellation is checked between reads and before publication; a blocked Read
+// must be interrupted by the caller or by src itself.
+func (r *Root) CreateAtomic(ctx context.Context, name string, src io.Reader) error {
+	return r.createAtomic(ctx, name, src, (*os.File).Sync)
+}
+
+func (r *Root) createAtomic(ctx context.Context, name string, src io.Reader, syncDirectory func(*os.File) error) (err error) {
+	defer func() {
+		if errors.Is(err, unix.ENOSPC) {
+			err = fmt.Errorf("%w: %w", ErrStorageFull, err)
+		}
+	}()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	parentPath, leaf := filepath.Split(name)
+	if !filepath.IsLocal(name) || leaf == "" || leaf == "." || leaf == ".." {
+		return &fs.PathError{Op: "create atomic", Path: name, Err: fs.ErrInvalid}
+	}
+	if parentPath == "" {
+		parentPath = "."
+	}
+
+	// Hold the resolved parent so a directory symlink swap cannot redirect
+	// publication or cleanup after the temporary file has been created.
+	parent, err := r.dir.OpenRoot(parentPath)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = parent.Close() }()
+	dir, err := parent.Open(".")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = dir.Close() }()
+
+	tempName := ".yeuta-" + rand.Text() + ".tmp"
+	temp, err := parent.OpenFile(tempName, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)
+	if err != nil {
+		return err
+	}
+	published := false
+	defer func() {
+		if !published {
+			if removeErr := parent.Remove(tempName); removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
+				err = errors.Join(err, removeErr)
+			}
+		}
+	}()
+
+	_, copyErr := io.Copy(temp, contextReader{ctx: ctx, src: src})
+	if copyErr == nil {
+		copyErr = ctx.Err()
+	}
+	if copyErr == nil {
+		copyErr = temp.Sync()
+	}
+	if err := errors.Join(copyErr, temp.Close()); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	// Both names are single components of the held directory. NOREPLACE
+	// protects originals even when another writer races to create the name.
+	fd := int(dir.Fd())
+	if err := unix.Renameat2(fd, tempName, fd, leaf, unix.RENAME_NOREPLACE); err != nil {
+		return &os.LinkError{Op: "rename without replacement", Old: tempName, New: name, Err: err}
+	}
+	published = true
+	return syncDirectory(dir)
+}
+
+type contextReader struct {
+	ctx context.Context
+	src io.Reader
+}
+
+func (r contextReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.src.Read(p)
+}
