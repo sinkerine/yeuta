@@ -106,6 +106,7 @@ func runServer(ctx context.Context, cfg config, listener net.Listener) error {
 	library := app.NewLibrary(pool, paths, cfg.EquipmentDir, cfg.CacheDir, profiles, watcher.OpenOriginal, watcher.Problems)
 	httpServer := httpapi.NewServer(cfg.Listen, cfg.AllowedHosts, cfg.AllowedOrigins, func(mux *http.ServeMux) {
 		httpapi.RegisterLibrary(mux, library)
+		httpapi.RegisterOrganize(mux, library)
 		httpapi.RegisterUploads(mux, uploads)
 		httpapi.RegisterEvents(mux, changes)
 	})

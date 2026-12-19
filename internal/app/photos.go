@@ -16,9 +16,10 @@ const (
 )
 
 type photoPatch struct {
-	Fields     OperationFields `json:"fields"`
-	AddTags    []string        `json:"add_tags,omitempty"`
-	RemoveTags []string        `json:"remove_tags,omitempty"`
+	Collection *collectionMembership `json:"collection,omitempty"`
+	Fields     OperationFields       `json:"fields"`
+	AddTags    []string              `json:"add_tags,omitempty"`
+	RemoveTags []string              `json:"remove_tags,omitempty"`
 }
 
 func (p photoPatch) edits(ids []int64) []OperationEdit {
@@ -44,6 +45,9 @@ func cleanTagNames(names []string) ([]string, error) {
 func (p *photoPatch) resolveTags(ctx context.Context, tx pgx.Tx) error {
 	if len(p.AddTags)+len(p.RemoveTags) == 0 {
 		return nil
+	}
+	if err := lockTagNames(ctx, tx, false); err != nil {
+		return err
 	}
 	// Use the same Unicode case folding as the catalog's unique index. Pick the first supplied
 	// spelling, and insert in canonical order so concurrent adds cannot deadlock.

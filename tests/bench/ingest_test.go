@@ -10,17 +10,17 @@ import (
 	"io"
 	"io/fs"
 	"math/rand/v2"
-	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/sinkerine/yeuta/api"
+	"github.com/sinkerine/yeuta/client"
 	"github.com/sinkerine/yeuta/tests/fixtures"
 	"github.com/sinkerine/yeuta/tests/originals"
 	"github.com/sinkerine/yeuta/tests/testdb"
@@ -74,60 +74,16 @@ func TestIngestSC001(t *testing.T) {
 	must(session.Err())
 	dsn := testdb.Open(t)
 	must(session.Err())
-	dsnFile := filepath.Join(run, "database-url")
-	must(os.WriteFile(dsnFile, []byte(dsn), 0600))
-	probe, err := net.Listen("tcp4", "127.0.0.1:0")
-	must(err)
-	address := probe.Addr().String()
-	must(probe.Close())
-	conf := fmt.Sprintf(`listen = %q
-allowed_hosts = [%q]
-database_url_file = %q
-equipment_dir = %q
-cache_dir = %q
-data_dir = %q
-[[roots]]
-name = "import"
-path = %q
-upload_target = true
-`, address, address, dsnFile, profiles, cache, data, watched)
-	cfgFile := filepath.Join(run, "config.toml")
-	must(os.WriteFile(cfgFile, []byte(conf), 0600))
+	address, serverLog := startBenchmarkServer(t, run, binary, dsn, profiles, cache, data, "import", watched)
 	reportDir := os.Getenv("YEUTA_BENCH_REPORT_DIR")
-	if !filepath.IsAbs(reportDir) {
-		t.Fatal("YEUTA_BENCH_REPORT_DIR must be absolute")
-	}
-	must(os.MkdirAll(reportDir, 0700))
-	serverLog, err := os.CreateTemp(reportDir, "server-*.log")
-	must(err)
-	defer func() { _ = serverLog.Close() }()
-	server := exec.Command(binary, "-config", cfgFile)
-	server.Stdout = serverLog
-	server.Stderr = serverLog
-	must(server.Start())
-	t.Cleanup(func() {
-		_ = server.Process.Signal(os.Interrupt)
-		done := make(chan error, 1)
-		go func() { done <- server.Wait() }()
-		select {
-		case err := <-done:
-			if err != nil {
-				t.Errorf("server exit: %v (%s)", err, serverLog.Name())
-			}
-		case <-time.After(10 * time.Second):
-			_ = server.Process.Kill()
-			<-done
-			t.Error("server shutdown timed out")
-		}
-	})
-	client := &http.Client{Timeout: 2 * time.Second}
-	defer client.CloseIdleConnections()
+	httpClient := &http.Client{Timeout: 2 * time.Second}
+	defer httpClient.CloseIdleConnections()
 	browse := func() (api.LibraryFolder, error) {
 		req, err := http.NewRequestWithContext(session, http.MethodGet, "http://"+address+"/api/v1/folders?root=import", nil)
 		if err != nil {
 			return api.LibraryFolder{}, err
 		}
-		resp, err := client.Do(req)
+		resp, err := httpClient.Do(req)
 		if err != nil {
 			return api.LibraryFolder{}, err
 		}
@@ -152,7 +108,7 @@ upload_target = true
 			break
 		}
 		if time.Now().After(ready) {
-			t.Fatalf("watch did not start: %v (%s)", err, serverLog.Name())
+			t.Fatalf("watch did not start: %v (%s)", err, serverLog)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -175,11 +131,11 @@ upload_target = true
 			copyTime = result.elapsed
 		case <-time.After(100 * time.Millisecond):
 		}
-		f, err := browse()
+		count, err := searchImported(ctx, httpClient, "http://"+address)
 		if err != nil {
 			continue
 		}
-		for len(visible) < min(photoCount, f.PhotoCount) {
+		for len(visible) < count {
 			visible = append(visible, time.Since(start))
 		}
 	}
@@ -302,4 +258,33 @@ func copyImport(ctx context.Context, source fs.FS, destination string, names []s
 		}
 	}
 	return nil
+}
+
+func searchImported(ctx context.Context, httpClient *http.Client, url string) (int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url+"/api/v1/photos/search", strings.NewReader(`{"filter":{"version":1,"source":{"folder":{"root":"import","path":""}}}}`))
+	if err != nil {
+		return 0, err
+	}
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != api.PhotoSearchStreamMediaType {
+		return 0, fmt.Errorf("search returned %s", resp.Status)
+	}
+	ids := map[int64]bool{}
+	err = client.ReadPhotoSearch(resp.Body, func(part api.PhotoSearchPart) error {
+		for _, id := range part.PhotoIDs {
+			if id <= 0 || ids[id] {
+				return fmt.Errorf("invalid or repeated photo ID %d", id)
+			}
+			ids[id] = true
+		}
+		return nil
+	})
+	if len(ids) > photoCount {
+		return 0, fmt.Errorf("unexpected import count %d", len(ids))
+	}
+	return len(ids), err
 }

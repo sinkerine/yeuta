@@ -71,11 +71,9 @@ func requestedPhotoFields(current OperationFields, keys OperationFields) (Operat
 func lockChunkTags(ctx context.Context, tx pgx.Tx, sets []OperationFields) (map[int64]bool, error) {
 	ids := map[int64]bool{}
 	for _, set := range sets {
-		for k, v := range set {
-			if strings.TrimSpace(string(v)) == "true" {
-				if id, err := operationTagID(k); err == nil {
-					ids[id] = true
-				}
+		for k := range set {
+			if id, err := operationTagID(k); err == nil {
+				ids[id] = true
 			}
 		}
 	}
@@ -202,11 +200,11 @@ func editPhotoOperationChunk(ctx context.Context, tx pgx.Tx, opID int64, clientI
 	for i, e := range edits {
 		ids[i], sets[i] = e.PhotoID, e.Fields
 	}
-	snapshots, err := readPhotoOperationChunk(ctx, tx, opID, ids)
+	tags, err := lockChunkTags(ctx, tx, sets)
 	if err != nil {
 		return nil, err
 	}
-	tags, err := lockChunkTags(ctx, tx, sets)
+	snapshots, err := readPhotoOperationChunk(ctx, tx, opID, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -270,19 +268,26 @@ func preparePhotoOperationEdit(edit OperationEdit, s photoOperationSnapshot, sto
 }
 
 func reversePhotoOperationChunk(ctx context.Context, tx pgx.Tx, opID int64, from, to, clientID string, ids []int64, store PhotoOperationFields) ([]api.BatchItem, error) {
-	snapshots, err := readPhotoOperationChunk(ctx, tx, opID, ids)
+	rows, err := tx.Query(ctx, `SELECT before,after FROM operation_items WHERE operation_id=$1 AND photo_id=ANY($2)`, opID, ids)
 	if err != nil {
 		return nil, err
 	}
-	sets := make([]OperationFields, 0, len(ids))
-	for _, s := range snapshots {
+	sets, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (OperationFields, error) {
+		var before, after OperationFields
+		err := row.Scan(&before, &after)
 		if from == "undone" {
-			sets = append(sets, s.After)
-		} else {
-			sets = append(sets, s.Before)
+			return after, err
 		}
+		return before, err
+	})
+	if err != nil {
+		return nil, err
 	}
 	tags, err := lockChunkTags(ctx, tx, sets)
+	if err != nil {
+		return nil, err
+	}
+	snapshots, err := readPhotoOperationChunk(ctx, tx, opID, ids)
 	if err != nil {
 		return nil, err
 	}

@@ -161,6 +161,11 @@ func (l *Library) runTargetBatch(ctx context.Context, req api.TargetWriteRequest
 		if err := patch.validateLensProfile(store); err != nil {
 			return out, err
 		}
+		if patch.Collection != nil {
+			if err := pgx.BeginFunc(ctx, l.pool, func(tx pgx.Tx) error { return patch.Collection.accept(ctx, tx, 0) }); err != nil {
+				return out, err
+			}
+		}
 		preview, err := l.PreviewTarget(ctx, req.Target, offset)
 		if err == nil {
 			out.Preview = &preview
@@ -201,7 +206,12 @@ func (l *Library) runTargetBatch(ctx context.Context, req api.TargetWriteRequest
 		}
 		if len(ids) == 0 {
 			out.Batch = &api.BatchResult{Items: []api.BatchItem{}}
-			return pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error { return saveChange(ctx, tx, id, request, out) })
+			return pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
+				if err := patch.Collection.accept(ctx, tx, 0); err != nil {
+					return err
+				}
+				return saveChange(ctx, tx, id, request, out)
+			})
 		}
 		opID, err := prepareOperation(ctx, conn, req.WriteRequest, source, kind)
 		if err != nil {
@@ -215,6 +225,9 @@ func (l *Library) runTargetBatch(ctx context.Context, req api.TargetWriteRequest
 					if err := insertOperation(ctx, tx, opID, kind, source, req.WriteRequest); err != nil {
 						return err
 					}
+				}
+				if err := patch.Collection.accept(ctx, tx, opID); err != nil {
+					return err
 				}
 				input, err := json.Marshal(targetBatchJob{opID, ids, kind, clientID, patch})
 				if err != nil {
@@ -245,11 +258,14 @@ func (l *Library) runTargetBatch(ctx context.Context, req api.TargetWriteRequest
 						return nil, err
 					}
 				}
+				if err := patch.Collection.accept(ctx, tx, opID); err != nil {
+					return nil, err
+				}
 				if err := patch.resolveTags(ctx, tx); err != nil {
 					return nil, err
 				}
 			}
-			return editPhotoOperationChunk(ctx, tx, opID, clientID, patch.edits(ids[offset:end]), store)
+			return patch.applyChunk(ctx, tx, opID, clientID, ids[offset:end], store)
 		})
 		if err == nil {
 			out.Batch = &result
@@ -325,7 +341,7 @@ func (l *Library) runTargetJob(ctx context.Context, claim jobs.Claim) error {
 					}
 				}
 				end := min(offset+operationChunkSize, len(input.IDs))
-				items, err := editPhotoOperationChunk(ctx, tx, input.OperationID, input.ClientID, input.Patch.edits(input.IDs[offset:end]), store)
+				items, err := input.Patch.applyChunk(ctx, tx, input.OperationID, input.ClientID, input.IDs[offset:end], store)
 				if err != nil {
 					return err
 				}
@@ -341,4 +357,11 @@ func (l *Library) runTargetJob(ctx context.Context, claim jobs.Claim) error {
 			}
 		}
 	})
+}
+
+func (p photoPatch) applyChunk(ctx context.Context, tx pgx.Tx, opID int64, clientID string, ids []int64, store PhotoOperationFields) ([]api.BatchItem, error) {
+	if p.Collection != nil {
+		return collectionChunk(ctx, tx, opID, p.Collection.ID, clientID, ids, p.Collection.Add, "", "")
+	}
+	return editPhotoOperationChunk(ctx, tx, opID, clientID, p.edits(ids), store)
 }

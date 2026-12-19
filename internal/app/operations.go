@@ -371,7 +371,7 @@ func commitOperationChunks(ctx context.Context, conn *pgxpool.Conn, save func(co
 }
 
 func lockOperationPhotos(ctx context.Context, tx pgx.Tx, ids []int64) (map[int64]bool, error) {
-	rows, err := tx.Query(ctx, `SELECT id FROM photos WHERE id=ANY($1) ORDER BY id FOR UPDATE`, ids)
+	rows, err := tx.Query(ctx, `SELECT id FROM photos WHERE id=ANY($1) ORDER BY id FOR NO KEY UPDATE`, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -557,13 +557,19 @@ func (l *Library) UndoOperation(ctx context.Context, req api.WriteRequest, sourc
 		if op.State != from {
 			return operationConflict("operation is already " + op.State)
 		}
+		var collectionID int64
+		if op.Type == collectionOperation {
+			if err := conn.QueryRow(ctx, `SELECT collection_id FROM operations WHERE id=$1`, opID).Scan(&collectionID); err != nil {
+				return err
+			}
+		}
 		store := resolve(op.Type)
 		if op.Type == setLensProfileOperation {
 			if _, ok := store.(PhotoOperationFields); ok {
 				store = lensStore
 			}
 		}
-		if store == nil {
+		if store == nil && collectionID == 0 {
 			return operationConflict("operation type cannot be undone")
 		}
 		rows, err := conn.Query(ctx, `SELECT photo_id FROM operation_items WHERE operation_id=$1 AND result=$2 ORDER BY photo_id`, opID, from)
@@ -582,6 +588,9 @@ func (l *Library) UndoOperation(ctx context.Context, req api.WriteRequest, sourc
 				if _, err := tx.Exec(ctx, `UPDATE operations SET state=$2 WHERE id=$1`, opID, to); err != nil {
 					return nil, err
 				}
+			}
+			if collectionID != 0 {
+				return collectionChunk(ctx, tx, opID, collectionID, operationEventClient(req, source), ids[offset:end], false, from, to)
 			}
 			return reverseOperationChunk(ctx, tx, opID, from, to, operationEventClient(req, source), ids[offset:end], store)
 		})

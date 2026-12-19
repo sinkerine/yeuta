@@ -35,8 +35,8 @@ test-parity: (_unavailable "M1.3")
 # Go and shader comparison.
 test-render: (_unavailable "M2.1")
 
-# Opt-in SC-001 benchmark. Large data and results stay outside the repository.
-bench:
+# Opt-in benchmarks. Large data and results stay outside the repository.
+bench name="all":
     #!/usr/bin/env bash
     set -euo pipefail
     run=$(mktemp -d "${YEUTA_SCRATCH:?run inside nix develop}/bench-run.XXXXXXXX")
@@ -45,8 +45,13 @@ bench:
     export TMPDIR="$run" YEUTA_SCRATCH="$run" YEUTA_BENCH_SERVER="$run/yeutad"
     CGO_ENABLED=0 go build -o "$YEUTA_BENCH_SERVER" ./cmd/yeutad
     go test -c -tags ingestbench -o "$run/ingest.test" ./tests/bench
-    "$run/ingest.test" -test.count=1 -test.v -test.run '^TestIngestSC001$' &
-    benchmark_pid=$!
+    case "{{name}}" in
+        all) tests=(TestIngestSC001 TestCatalogSC002 TestCatalogSC013) ;;
+        SC-001) tests=(TestIngestSC001) ;;
+        SC-002) tests=(TestCatalogSC002) ;;
+        SC-013) tests=(TestCatalogSC013) ;;
+        *) echo 'usage: just bench [all|SC-001|SC-002|SC-013]' >&2; exit 2 ;;
+    esac
     interrupt() {
         trap '' INT TERM
         kill -TERM "$benchmark_pid" 2>/dev/null || true
@@ -55,7 +60,13 @@ bench:
     }
     trap 'interrupt 130' INT
     trap 'interrupt 143' TERM
-    wait "$benchmark_pid"
+    status=0
+    for test in "${tests[@]}"; do
+        "$run/ingest.test" -test.count=1 -test.v -test.run "^$test$" &
+        benchmark_pid=$!
+        wait "$benchmark_pid" || status=1
+    done
+    exit "$status"
 
 # Full-stack journey (Phase 1 is complete at M1.4).
 e2e: (_unavailable "M1.4")

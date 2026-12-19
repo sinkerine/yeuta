@@ -323,3 +323,9 @@ func (q *photoFilter) compileLocation(location api.LocationFilter) {
 		q.add("p.id NOT IN (SELECT f.photo_id" + availablePhotoLocations + " AND c.name=ANY(" + q.bind(location.NotOn) + "::text[]))")
 	}
 }
+
+// ValidateFilter compiles a saved collection definition without scanning photos.
+func ValidateFilter(ctx context.Context, tx pgx.Tx, filter api.Filter) error {
+	q := photoFilter{}
+	return q.compile(ctx, tx, filter, "", true)
+}

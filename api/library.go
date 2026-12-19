@@ -33,6 +33,11 @@ type Collection struct {
 	Revision int64   `json:"revision"`
 }
 
+type UpdateCollectionResult struct {
+	Collection *Collection `json:"collection,omitempty"`
+	Count      int         `json:"count"`
+}
+
 type ListCollectionsResult struct {
 	Collections []Collection `json:"collections"`
 }
@@ -41,6 +46,7 @@ type UpdateCollectionRequest struct {
 	WriteRequest
 	Action       string  `json:"action"`
 	CollectionID *int64  `json:"collection_id,omitempty"`
+	BaseRevision *int64  `json:"base_revision,omitempty"`
 	Name         string  `json:"name,omitempty"`
 	Kind         string  `json:"kind,omitempty"`
 	Filter       *Filter `json:"filter,omitempty"`
@@ -66,6 +72,7 @@ type ListOperationsResult struct {
 type UndoOperationRequest struct {
 	WriteRequest
 	UndoOperationID int64 `json:"id"`
+	Redo            bool  `json:"redo,omitempty"`
 }
 
 type CreateUploadRequest struct {
