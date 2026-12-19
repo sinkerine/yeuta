@@ -93,7 +93,7 @@ Parameters are split into groups: white balance, tone, detail, geometry, and in 
 
 - Saving an edit requires `base_revision`. The update and its history row commit in one transaction. A mismatch returns a conflict with the current state (HTTP 409, or an MCP tool error).
 - Revert writes a new revision containing old params. History is never rewritten.
-- Stack changes lock and check the `revision` of every stack involved, in one transaction. Stacks left with fewer than two photos are deleted in that transaction.
+- Stack changes lock and check the `revision` of every stack involved, in one transaction. Stacking after an HDR merge locks the current stacks without checking a caller's revision. Stacks left with fewer than two photos are deleted in that transaction.
 - Ratings, flags, labels and tags are independent single-field operations where the last write wins.
 - Batch requests carry photo IDs, are split into bounded transactions and return a result for each photo.
 - Batches are recorded in `operations` and return an operation ID, so UI and agents undo the same way. Each client undoes its own operations. Undo skips photos whose revision has changed since.
@@ -289,7 +289,7 @@ Served by `yeutad` at `/mcp` over Streamable HTTP, using the official Go SDK. Ha
 - Outputs are written to a temporary file and renamed on success.
 - An export records the edit revision when it is requested.
 
-Phase 5: align, deghost and merge in 32-bit linear float; export ISO 21496-1 gain maps through `libultrahdr`.
+Phase 5: align, deghost and merge in 32-bit linear float; stack the merged DNG on top of its sources; export ISO 21496-1 gain maps through `libultrahdr`.
 
 Phase 6: pre-demosaic 4-channel Bayer denoise (NAFNet or Restormer) tuned with a measured noise profile on both sides of the camera's gain switch; masks from SAM 2, BiRefNet and face parsing; CLIP or SigLIP embeddings. All run on ONNX Runtime. Check model and weight licenses before choosing.
 
