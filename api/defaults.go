@@ -14,9 +14,12 @@ const (
 	DefaultFolderTargetPhotos = 1000
 	MaxFolderTargetPhotos     = 10000
 
-	DefaultSearchPageSize = 50
-	MaxSearchPageSize     = 500
+	DefaultSearchPageSize    = 50
+	MaxSearchPageSize        = 500
+	DefaultOperationPageSize = 50
+	MaxOperationPageSize     = 500
 
+	MaxExplicitTargetPhotos  = 1000
 	FolderTargetJobThreshold = 1000
 	TargetPreviewFileNames   = 20
 	JobResultPageSize        = 500

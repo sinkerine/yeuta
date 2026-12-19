@@ -161,3 +161,19 @@ type ReloadEquipmentRequest = WriteRequest
 type ReloadEquipmentResult = ListEquipmentResult
 
 type ListEquipmentRequest struct{}
+
+const (
+	TagActionRename        = "rename"
+	TagActionMerge         = "merge"
+	TagActionDelete        = "delete"
+	CollectionActionCreate = "create"
+	CollectionActionRename = "rename"
+	CollectionActionDelete = "delete"
+	CollectionActionAdd    = "add"
+	CollectionActionRemove = "remove"
+	CollectionKindManual   = "manual"
+	CollectionKindSmart    = "smart"
+	FolderActionWatch      = "watch"
+	FolderActionUnwatch    = "unwatch"
+	FolderActionRescan     = "rescan"
+)

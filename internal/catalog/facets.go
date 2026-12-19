@@ -43,34 +43,34 @@ func filterValuesQuery(ctx context.Context, tx pgx.Tx, req api.GetFilterValuesRe
 	var value, join string
 	count := "count(*)"
 	switch req.Field {
-	case "rating":
+	case api.FacetRating:
 		value = "p.rating"
-	case "flag":
+	case api.FacetFlag:
 		value = "p.flag"
-	case "color_label":
+	case api.FacetColorLabel:
 		value = "p.color_label"
-	case "edited":
+	case api.FacetEdited:
 		value = "(p.edited_at IS NOT NULL)"
-	case "captured":
+	case api.FacetCaptured:
 		value = "to_char(p.captured_local, 'YYYY-MM-DD')"
-	case "camera":
+	case api.FacetCamera:
 		value = "p.camera_model"
-	case "lens":
+	case api.FacetLens:
 		value = "p.lens_name"
-	case "iso":
+	case api.FacetISO:
 		value = "p.iso"
-	case "aperture":
+	case api.FacetAperture:
 		value = "p.aperture"
-	case "shutter_seconds":
+	case api.FacetShutterSeconds:
 		value = "p.shutter_seconds"
-	case "focal_mm":
+	case api.FacetFocalMM:
 		value = "p.focal_mm"
-	case "orientation":
+	case api.FacetOrientation:
 		value = "CASE p.orientation WHEN 1 THEN 'landscape' WHEN 2 THEN 'portrait' WHEN 3 THEN 'square' END"
-	case "tag":
+	case api.FacetTag:
 		value = "t.name"
 		join = " JOIN photo_tags pt ON pt.photo_id=p.id JOIN tags t ON t.id=pt.tag_id"
-	case "location":
+	case api.FacetLocation:
 		value = "c.name"
 		join = " JOIN photo_files f ON f.photo_id=p.id AND f.available JOIN library_roots r ON r.id=f.root_id JOIN computers c ON c.id=r.computer_id"
 		count = "count(DISTINCT p.id)"

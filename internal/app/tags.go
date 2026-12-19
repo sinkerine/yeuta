@@ -32,15 +32,15 @@ func (l *Library) UpdateTag(ctx context.Context, req api.UpdateTagRequest, sourc
 		return api.UpdateTagResult{}, invalid("tag_id must be positive and operation_id is not supported")
 	}
 	switch req.Action {
-	case "rename":
+	case api.TagActionRename:
 		if name == "" || strings.ContainsRune(name, 0) || req.DestinationID != nil {
 			return api.UpdateTagResult{}, invalid("rename requires a nonempty name")
 		}
-	case "merge":
+	case api.TagActionMerge:
 		if req.DestinationID == nil || *req.DestinationID <= 0 || *req.DestinationID == req.TagID || req.Name != "" {
 			return api.UpdateTagResult{}, invalid("merge requires a different positive destination_id")
 		}
-	case "delete":
+	case api.TagActionDelete:
 		if req.Name != "" || req.DestinationID != nil {
 			return api.UpdateTagResult{}, invalid("delete takes only tag_id")
 		}
@@ -83,7 +83,7 @@ func (l *Library) UpdateTag(ctx context.Context, req api.UpdateTagRequest, sourc
 				return result, notFound("destination tag not found")
 			}
 		}
-		if req.Action == "rename" {
+		if req.Action == api.TagActionRename {
 			var duplicate bool
 			err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tags WHERE id<>$1 AND casefold(name COLLATE "pg_unicode_fast")=casefold($2::text COLLATE "pg_unicode_fast"))`, req.TagID, name).Scan(&duplicate)
 			if err != nil {
@@ -98,7 +98,7 @@ func (l *Library) UpdateTag(ctx context.Context, req api.UpdateTagRequest, sourc
 			return
 		}
 		clientID := operationEventClient(req.WriteRequest, source)
-		if req.Action == "rename" && name == old {
+		if req.Action == api.TagActionRename && name == old {
 			return result, nil
 		}
 		// Tag locks fence membership edits. Lock affected photos in the same order
@@ -118,7 +118,7 @@ func (l *Library) UpdateTag(ctx context.Context, req api.UpdateTagRequest, sourc
 		}
 		result.Count = len(affected)
 		switch req.Action {
-		case "rename":
+		case api.TagActionRename:
 			_, err = tx.Exec(ctx, `UPDATE tags SET name=$2 WHERE id=$1`, req.TagID, name)
 			if err != nil {
 				var pgErr *pgconn.PgError
@@ -127,19 +127,19 @@ func (l *Library) UpdateTag(ctx context.Context, req api.UpdateTagRequest, sourc
 				}
 				return
 			}
-		case "merge":
+		case api.TagActionMerge:
 			_, err = tx.Exec(ctx, `INSERT INTO photo_tags(photo_id,tag_id) SELECT photo_id,$2 FROM photo_tags WHERE tag_id=$1 ORDER BY photo_id ON CONFLICT DO NOTHING`, req.TagID, *req.DestinationID)
 			if err != nil {
 				return
 			}
 			fallthrough
-		case "delete":
+		case api.TagActionDelete:
 			_, err = tx.Exec(ctx, `DELETE FROM tags WHERE id=$1`, req.TagID)
 			if err != nil {
 				return
 			}
 		}
-		if req.Action != "delete" {
+		if req.Action != api.TagActionDelete {
 			if err = rewriteSmartTag(ctx, tx, old, name, clientID); err != nil {
 				return
 			}

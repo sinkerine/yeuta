@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/sinkerine/yeuta/api"
 	"github.com/sinkerine/yeuta/tests/fixtures"
 	"github.com/sinkerine/yeuta/tests/originals"
@@ -193,6 +194,8 @@ func TestServerIngestUploadRestartShutdown(t *testing.T) {
 			t.Fatal(err)
 		}
 		waitCatalog(2)
+		_ = stream.Body.Close()
+		checkAgentWorkflow(t, ctx, base, client, stored.PhotoID)
 	}()
 	// Simulate a published file whose catalog transaction did not take effect.
 	if err := os.WriteFile(filepath.Join(incoming, "uncataloged.arw"), generated(103), 0600); err != nil {
@@ -287,6 +290,89 @@ func TestServerIngestUploadRestartShutdown(t *testing.T) {
 	for _, frame := range []string{"(*ChangeListener).run(", "(*Watcher).Run(", "(*Queue).Work(", "runServer.func"} {
 		if strings.Contains(all, frame) {
 			t.Errorf("server goroutine survived shutdown: %s", frame)
+		}
+	}
+}
+
+func checkAgentWorkflow(t *testing.T, ctx context.Context, base string, httpClient *http.Client, photoID int64) {
+	t.Helper()
+	client := mcp.NewClient(&mcp.Implementation{Name: "daemon-test", Version: "1"}, nil)
+	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: base + "/mcp", HTTPClient: httpClient}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = session.Close() }()
+	call := func(tool string, args, result any) {
+		t.Helper()
+		out, err := session.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
+		if err != nil || out.IsError {
+			t.Fatalf("%s: %+v, %v", tool, out, err)
+		}
+		raw, err := json.Marshal(out.StructuredContent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = json.Unmarshal(raw, result); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var found api.SearchPhotosResult
+	call("search_photos", api.SearchPhotosRequest{Filter: api.Filter{Version: api.FilterVersion, Text: &api.TextFilter{Query: "upload.arw", In: []api.TextField{api.TextFileName}}}}, &found)
+	if found.Total != 1 || len(found.PhotoIDs) != 1 || found.PhotoIDs[0] != photoID {
+		t.Fatalf("agent found %+v, want %d", found, photoID)
+	}
+	var updated api.BatchResult
+	write := api.WriteRequest{ClientName: "daemon-test"}
+	update := api.UpdatePhotosRequest{TargetWriteRequest: api.TargetWriteRequest{WriteRequest: write, Target: api.Target{PhotoIDs: found.PhotoIDs}}, AddTags: []string{"Agent tag"}}
+	call("update_photos", update, &updated)
+	if updated.OperationID <= 0 || updated.Applied != 1 || len(updated.Items) != 1 || updated.Items[0].PhotoID != photoID {
+		t.Fatalf("update: %+v", updated)
+	}
+	var got api.Photo
+	call("get_photo", api.GetPhotoRequest{PhotoID: photoID}, &got)
+	if len(got.Tags) != 1 || got.Tags[0] != "Agent tag" {
+		t.Fatalf("agent tags: %+v", got.Tags)
+	}
+	undo := api.UndoOperationRequest{WriteRequest: write, UndoOperationID: updated.OperationID}
+	var undone api.BatchResult
+	call("undo_operation", undo, &undone)
+	call("get_photo", api.GetPhotoRequest{PhotoID: photoID}, &got)
+	if undone.OperationID != updated.OperationID || undone.Applied != 1 || len(got.Tags) != 0 {
+		t.Fatalf("undo: %+v, tags: %+v", undone, got.Tags)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, "GET", base+"/api/v1/events", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream, err := httpClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = stream.Body.Close() }()
+	if stream.StatusCode != http.StatusOK {
+		t.Fatal(stream.Status)
+	}
+	undo.Redo = true
+	call("undo_operation", undo, &undone)
+	reader := bufio.NewReader(stream.Body)
+	for {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			t.Fatalf("waiting for agent photo change: %v", err)
+		}
+		if data, ok := strings.CutPrefix(line, "data: "); ok {
+			var hint api.ChangeEvent
+			if err := json.Unmarshal([]byte(data), &hint); err != nil {
+				t.Fatal(err)
+			}
+			if hint.Kind != api.ChangePhoto {
+				continue
+			}
+			if len(hint.IDs) != 1 || hint.IDs[0] != photoID || len(hint.Fields) != 1 || hint.Fields[0] != "tags" || hint.ClientID != "" {
+				t.Fatalf("agent change hint: %+v", hint)
+			}
+			break
 		}
 	}
 }

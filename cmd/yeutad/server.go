@@ -21,6 +21,7 @@ import (
 	"github.com/sinkerine/yeuta/internal/httpapi"
 	"github.com/sinkerine/yeuta/internal/ingest"
 	"github.com/sinkerine/yeuta/internal/jobs"
+	"github.com/sinkerine/yeuta/internal/mcpserver"
 	"github.com/sinkerine/yeuta/internal/storage"
 )
 
@@ -109,6 +110,7 @@ func runServer(ctx context.Context, cfg config, listener net.Listener) error {
 		httpapi.RegisterOrganize(mux, library)
 		httpapi.RegisterUploads(mux, uploads)
 		httpapi.RegisterEvents(mux, changes)
+		mcpserver.Register(mux, library, uploads, cfg.AllowedOrigins)
 	})
 
 	background, cancelBackground := context.WithCancel(ctx)

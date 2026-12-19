@@ -156,11 +156,11 @@ func (q *photoFilter) compile(ctx context.Context, tx pgx.Tx, f api.Filter, omit
 		values := make([]int16, 0, len(f.Orientation))
 		for _, value := range f.Orientation {
 			switch value {
-			case "landscape":
+			case api.OrientationLandscape:
 				values = append(values, 1)
-			case "portrait":
+			case api.OrientationPortrait:
 				values = append(values, 2)
-			case "square":
+			case api.OrientationSquare:
 				values = append(values, 3)
 			default:
 				return invalidFilter("unknown orientation")

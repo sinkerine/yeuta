@@ -66,7 +66,7 @@ func RegisterOrganize(mux *http.ServeMux, l *app.Library) {
 			return nil, err
 		}
 		result, err := l.UpdatePhotos(r.Context(), req, source, offset)
-		return targetWire(result), err
+		return result.WireResult(), err
 	})
 	registerOrganizeWrite(mux, "POST /api/v1/photos/lens-profile", func(r *http.Request, req api.SetLensProfileRequest, source string) (any, error) {
 		offset, err := queryInt(r, "offset", 0)
@@ -74,7 +74,7 @@ func RegisterOrganize(mux *http.ServeMux, l *app.Library) {
 			return nil, err
 		}
 		result, err := l.SetLensProfile(r.Context(), req, source, offset)
-		return targetWire(result), err
+		return result.WireResult(), err
 	})
 	handleOrganize(mux, "GET /api/v1/tags", func(w http.ResponseWriter, r *http.Request) {
 		result, err := l.ListTags(r.Context())
@@ -102,7 +102,7 @@ func RegisterOrganize(mux *http.ServeMux, l *app.Library) {
 		}
 		result, err := l.UpdateCollection(r.Context(), req, source, offset)
 		if result.Target != nil {
-			return targetWire(*result.Target), err
+			return result.Target.WireResult(), err
 		}
 		return result.UpdateCollectionResult, err
 	})
@@ -112,7 +112,7 @@ func RegisterOrganize(mux *http.ServeMux, l *app.Library) {
 			writeLibraryError(w, r, err)
 			return
 		}
-		limit, err := queryInt(r, "limit", 50)
+		limit, err := queryInt(r, "limit", api.DefaultOperationPageSize)
 		if err != nil {
 			writeLibraryError(w, r, err)
 			return
@@ -189,16 +189,6 @@ func queryInt(r *http.Request, key string, fallback int) (int, error) {
 		}
 	}
 	return 0, api.Error{Code: api.InvalidArgument, Message: key + " must be a nonnegative integer"}
-}
-
-func targetWire(result app.TargetBatch) any {
-	if result.Preview != nil {
-		return result.Preview
-	}
-	if result.Queued != nil {
-		return result.Queued
-	}
-	return result.Batch
 }
 
 func writeOrganize(w http.ResponseWriter, result any) {

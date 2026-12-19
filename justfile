@@ -30,7 +30,8 @@ test-db:
     go test -count=1 ./internal/catalog/... ./internal/app/...
 
 # HTTP and MCP parity tests.
-test-parity: (_unavailable "M1.3")
+test-parity:
+    go test -count=1 ./tests/parity/...
 
 # Go and shader comparison.
 test-render: (_unavailable "M2.1")

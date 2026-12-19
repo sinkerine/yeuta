@@ -23,10 +23,7 @@ import (
 	"github.com/sinkerine/yeuta/internal/equipment"
 )
 
-const (
-	operationChunkSize    = 200
-	operationRequestLimit = 1000
-)
+const operationChunkSize = 200
 
 // OperationFields maps independent fields (or individual membership keys) to
 // their JSON values. A store must read every requested key, including absent
@@ -210,8 +207,8 @@ func (l *Library) RecordOperation(ctx context.Context, req api.WriteRequest, sou
 	if operationType == "" || store == nil || len(edits) == 0 {
 		return result, invalid("operation type, fields store and photos are required")
 	}
-	if len(edits) > operationRequestLimit {
-		return result, api.Error{Code: api.TooMany, Message: "at most 1000 photos per request"}
+	if len(edits) > api.MaxExplicitTargetPhotos {
+		return result, api.Error{Code: api.TooMany, Message: fmt.Sprintf("at most %d photos per request", api.MaxExplicitTargetPhotos)}
 	}
 	edits = slices.Clone(edits)
 	slices.SortFunc(edits, func(a, b OperationEdit) int {
@@ -659,8 +656,8 @@ func reverseOperationChunk(ctx context.Context, tx pgx.Tx, opID int64, from, to,
 
 // ListOperations returns newest IDs first, using beforeID=0 for the first page.
 func (l *Library) ListOperations(ctx context.Context, beforeID int64, limit int) ([]api.Operation, error) {
-	if beforeID < 0 || limit < 1 || limit > 500 {
-		return nil, invalid("invalid operation cursor or limit (1–500)")
+	if beforeID < 0 || limit < 1 || limit > api.MaxOperationPageSize {
+		return nil, invalid(fmt.Sprintf("invalid operation cursor or limit (1–%d)", api.MaxOperationPageSize))
 	}
 	rows, err := l.pool.Query(ctx, `SELECT id,type,source,coalesce(client_id,'') AS client_id,coalesce(client_name,'') AS client_name,state,created_at FROM operations WHERE ($1=0 OR id<$1) ORDER BY id DESC LIMIT $2`, beforeID, limit)
 	if err != nil {

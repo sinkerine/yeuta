@@ -86,14 +86,14 @@ func (l *Library) UpdateLibraryFolder(ctx context.Context, req api.UpdateLibrary
 		if err != nil {
 			return result, err
 		}
-		if req.Action != "watch" && req.Action != "unwatch" && req.Action != "rescan" {
+		if req.Action != api.FolderActionWatch && req.Action != api.FolderActionUnwatch && req.Action != api.FolderActionRescan {
 			return result, invalid("action must be watch, unwatch or rescan")
 		}
 		dir, ok := l.roots[f.Root]
 		if !ok {
 			return result, notFound("configured library root not found")
 		}
-		if req.Action != "unwatch" {
+		if req.Action != api.FolderActionUnwatch {
 			root, err := os.OpenRoot(dir)
 			if err != nil {
 				return result, api.Error{Code: api.Unavailable, Message: "library root is not accessible"}
@@ -112,7 +112,7 @@ func (l *Library) UpdateLibraryFolder(ctx context.Context, req api.UpdateLibrary
 		if err != nil {
 			return result, err
 		}
-		if req.Action == "rescan" {
+		if req.Action == api.FolderActionRescan {
 			if _, err = tx.Exec(ctx, `INSERT INTO watched_folders(root_id,rel_path,enabled) VALUES($1,$2,false) ON CONFLICT DO NOTHING`, rootID, f.Path); err != nil {
 				return result, err
 			}
@@ -128,7 +128,7 @@ func (l *Library) UpdateLibraryFolder(ctx context.Context, req api.UpdateLibrary
 			result.JobID = &id
 		} else {
 			if _, err = tx.Exec(ctx, `INSERT INTO watched_folders(root_id,rel_path,enabled) VALUES($1,$2,$3)
-    ON CONFLICT(root_id,rel_path) DO UPDATE SET enabled=excluded.enabled`, rootID, f.Path, req.Action == "watch"); err != nil {
+    ON CONFLICT(root_id,rel_path) DO UPDATE SET enabled=excluded.enabled`, rootID, f.Path, req.Action == api.FolderActionWatch); err != nil {
 				return result, err
 			}
 			if _, err = jobs.EnqueueTx(ctx, tx, ingest.ScanJob, 0, json.RawMessage(`{}`)); err != nil {

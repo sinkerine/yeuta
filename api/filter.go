@@ -122,3 +122,23 @@ type Sort struct {
 	By   SortField `json:"by"`
 	Desc bool      `json:"desc"`
 }
+
+const (
+	FacetRating          = "rating"
+	FacetFlag            = "flag"
+	FacetColorLabel      = "color_label"
+	FacetEdited          = "edited"
+	FacetCaptured        = "captured"
+	FacetCamera          = "camera"
+	FacetLens            = "lens"
+	FacetISO             = "iso"
+	FacetAperture        = "aperture"
+	FacetShutterSeconds  = "shutter_seconds"
+	FacetFocalMM         = "focal_mm"
+	FacetOrientation     = "orientation"
+	FacetTag             = "tag"
+	FacetLocation        = "location"
+	OrientationLandscape = "landscape"
+	OrientationPortrait  = "portrait"
+	OrientationSquare    = "square"
+)

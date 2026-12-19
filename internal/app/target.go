@@ -3,7 +3,10 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -29,8 +32,8 @@ func (l *Library) ResolveTarget(ctx context.Context, tx pgx.Tx, target api.Targe
 		if len(target.PhotoIDs) == 0 {
 			return nil, invalid("photo_ids must not be empty")
 		}
-		if len(target.PhotoIDs) > operationRequestLimit {
-			return nil, tooManyTarget(operationRequestLimit, len(target.PhotoIDs))
+		if len(target.PhotoIDs) > api.MaxExplicitTargetPhotos {
+			return nil, tooManyTarget(api.MaxExplicitTargetPhotos, len(target.PhotoIDs))
 		}
 		ids := slices.Clone(target.PhotoIDs)
 		slices.Sort(ids)
@@ -47,6 +50,13 @@ func (l *Library) ResolveTarget(ctx context.Context, tx pgx.Tx, target api.Targe
 	}
 	if strings.ContainsAny(folder.Path, "*?[]") || strings.ContainsAny(folder.Root, "*?[]") {
 		return nil, invalid("folder target must not contain wildcards")
+	}
+	// A cataloged folder may be missing, but an existing path must still be
+	// confined to its configured server root (including symlink resolution).
+	if dir, local := l.roots[folder.Root]; local {
+		if err := checkTargetFolder(dir, folder.Path); err != nil {
+			return nil, err
+		}
 	}
 	limit := api.DefaultFolderTargetPhotos
 	if target.MaxPhotos != nil {
@@ -83,6 +93,25 @@ func (l *Library) ResolveTarget(ctx context.Context, tx pgx.Tx, target api.Targe
 	}
 	slices.Sort(ids)
 	return ids, nil
+}
+
+func checkTargetFolder(dir, path string) error {
+	root, err := os.OpenRoot(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} // Offline roots still have catalog metadata.
+	if err != nil {
+		return api.Error{Code: api.Unavailable, Message: "library root is not accessible"}
+	}
+	defer func() { _ = root.Close() }()
+	info, err := root.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil || !info.IsDir() {
+		return invalid("target folder must be a directory inside the library root")
+	}
+	return nil
 }
 
 func validateTargetShape(target api.Target) error {
@@ -364,4 +393,14 @@ func (p photoPatch) applyChunk(ctx context.Context, tx pgx.Tx, opID int64, clien
 		return collectionChunk(ctx, tx, opID, p.Collection.ID, clientID, ids, p.Collection.Add, "", "")
 	}
 	return editPhotoOperationChunk(ctx, tx, opID, clientID, p.edits(ids), store)
+}
+
+func (result TargetBatch) WireResult() any {
+	if result.Preview != nil {
+		return result.Preview
+	}
+	if result.Queued != nil {
+		return result.Queued
+	}
+	return result.Batch
 }
