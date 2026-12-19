@@ -94,7 +94,7 @@ Parameter format: [contracts/edit-params.md](./contracts/edit-params.md).
 ## Operations (Phase 1)
 
 - **operations**: `id`, `type`, `source` (`web`, `desktop`, `mcp`, `system`), `client_id`, `client_name`, `state`, `created_at`.
-- **operation_items**: `operation_id`, `photo_id`, `before`, `after`, `result`, `reason`. `before` and `after` hold only touched fields. `photo_id` is not a foreign key, so the record survives permanent deletion; file paths are copied in for move and deletion types. Clients undo their own operations, and any client may undo a `system` operation. Undoing an automatic merge removes the merged photo from the catalog and keeps its file.
+- **operation_items**: `operation_id`, `photo_id`, `before`, `after`, `result`, `reason`. `before` and `after` hold only touched fields. `photo_id` is not a foreign key, so the record survives permanent deletion; file paths are copied in for move and deletion types. Clients undo their own operations, and any client may undo a `system` operation. Undoing an automatic merge removes the merged photo from the catalog, keeps its file, and restores the earlier `stack_id` and `stack_position` values, recreating a dissolved stack if needed. Stacks changed since are left alone.
 
 ## Jobs (Phase 1 for scans, Phase 2 for rendering)
 
@@ -125,6 +125,7 @@ When a trashed photo's content reappears in a watched folder, ingest sets `reapp
 |------|-------------|
 | Saving an edit needs the current `base_revision`; update and history row commit together | Row lock and compare, FR-014 |
 | Stack changes need the revision of every stack involved | Locks in ID order |
+| An HDR merge stacks its result in the transaction that adds the merged photo. It locks the current stacks and needs no revision from the caller | [contracts/bracket-detection.md](./contracts/bracket-detection.md#stacking), FR-024 |
 | Ratings, flags, labels and tags: last write wins | Field-level update |
 | Undo applies only where touched fields still equal `after` | [research R8](./research.md#r8-undo) |
 | Deletion needs each photo's current `revision`, size and mtime | Use case in `internal/app`, FR-019 |

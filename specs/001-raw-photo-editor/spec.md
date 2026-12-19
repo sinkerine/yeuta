@@ -214,9 +214,9 @@ Within the photos or folders the photographer chooses, brackets are merged into 
 
 **Acceptance Scenarios**:
 
-1. **Given** a selected bracket, **When** it is merged, **Then** a new photo linked to its sources appears, aligned and deghosted, and editable like any other. The user can choose to stack it with its sources, as the cover.
+1. **Given** a selected bracket, **When** it is merged, **Then** a new photo linked to its sources appears, aligned and deghosted, and editable like any other. It is stacked with its sources and is at the top of the stack, as the cover. The user can turn stacking off for a merge they start.
 2. **Given** frames that cannot be aligned, **When** the merge runs, **Then** it fails with a reason and creates no photo.
-3. **Given** a set of photos containing brackets and ordinary bursts, **When** the user or agent runs bracket detection, **Then** the likely brackets are listed with the reason each was grouped, and groups identified from camera metadata are merged without confirmation. Other groups wait for review unless automatic merging is set to cover them, and it can also be turned off.
+3. **Given** a set of photos containing brackets and ordinary bursts, **When** the user or agent runs bracket detection, **Then** the likely brackets are listed with the reason each was grouped, and groups identified from camera metadata are merged without confirmation, each stacked under its merged photo. Other groups wait for review unless automatic merging is set to cover them, and it can also be turned off.
 4. **Given** detection settings such as the time gap, number of frames and exposure step, **When** the user or agent changes them, **Then** the next detection uses them. They can be saved as defaults for all clients or used for one run only.
 
 ---
@@ -280,6 +280,7 @@ The photographer copies a shoot to a Linux laptop and culls, edits and exports i
 - **File cannot be deleted** (missing, unreachable or on a read-only folder): that photo stays in the catalog and is reported.
 - **Deleted file is copied back into a watched folder**: if the photo is still in the trash, it stays there, is marked as reappeared and is offered for restoring. Nothing is restored until the user or an agent asks. If the trash was emptied, the file is ingested as new.
 - **Source frames of an HDR merge are deleted**: the merged photo is unaffected.
+- **Source frames of an HDR merge are already stacked**: if they are all in one stack, the merged photo goes to the top of it. If they are in several stacks, they move to a new stack under the merged photo, and the other photos stay where they are.
 - **File name already exists in the destination folder**: the moved file gets a distinct name, and nothing is overwritten.
 - **Move interrupted, or the destination disk is full**: each file ends up complete in exactly one of the two folders, and the catalog matches.
 - **File cannot be moved** (missing, changed on disk, or in or to a read-only library folder): that photo stays where it is and is reported.
@@ -386,8 +387,8 @@ The photographer copies a shoot to a Linux laptop and culls, edits and exports i
 - **FR-023**: Users MUST be able to apply looks with adjustable strength.
 - **FR-058**: System MUST ship a set of built-in looks styled after well-known camera brands, with a Standard look as the default of every brand, and let the owner add more through configuration. No look is applied by default.
 - **FR-052**: Users MUST be able to adjust vibrance, saturation, hue, saturation and luminance per color range, and a tone curve for all channels or each one.
-- **FR-024**: System MUST merge exposure brackets with alignment and deghosting into an editable photo.
-- **FR-056**: System MUST find likely exposure brackets in a chosen set of photos from capture time, exposure settings and, where available, the camera's bracketing metadata. Complete groups identified from camera metadata MUST be merged without confirmation by default, within the photos detection was run on. Detection MUST NOT run by itself, except on new photos in folders the user chose for it. No folder is chosen by default. Users and agents MUST be able to turn this off or extend it to all groups, and to review groups that were not merged. Automatic merging MUST NOT change the source files, ratings or edits, or merge the same group twice.
+- **FR-024**: System MUST merge exposure brackets with alignment and deghosting into an editable photo, and by default stack it with its sources. The merged photo MUST be at the top of the stack, as its cover.
+- **FR-056**: System MUST find likely exposure brackets in a chosen set of photos from capture time, exposure settings and, where available, the camera's bracketing metadata. Complete groups identified from camera metadata MUST be merged without confirmation by default, within the photos detection was run on. Detection MUST NOT run by itself, except on new photos in folders the user chose for it. No folder is chosen by default. Users and agents MUST be able to turn this off or extend it to all groups, and to review groups that were not merged. Automatic merging MUST stack each merged photo with its sources as in FR-024. It MUST NOT change the source files, ratings or edits, or merge the same group twice.
 - **FR-057**: Users and agents MUST be able to configure bracket detection: the largest time gap, fewest and most frames, smallest exposure step and total range, which exposure settings may vary, and whether camera metadata is used. Every setting MUST have a default and a stated range.
 - **FR-025**: System MUST export AVIF, JPEG XL and gain-map HDR JPEG.
 - **FR-026**: System MUST identify visually similar photos for review, without deleting any.

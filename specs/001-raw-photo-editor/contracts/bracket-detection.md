@@ -34,12 +34,27 @@ A request may override any field for one run. Other fields use the saved default
 ## Automatic merging
 
 - Each merged group starts one background `merge_hdr` job with the defaults in [defaults.md](./defaults.md), recorded as an operation with source `system`.
+- The merged DNG and its sources are stacked when the merge finishes, with the DNG at the top, as in [Stacking](#stacking).
 - A group already recorded in `hdr_merges` is skipped, even if the merged photo was later removed or permanently deleted.
-- Any client can undo an automatic merge.
+- Any client can undo an automatic merge. This also restores the earlier grouping, except for stacks changed since.
 - Only photos in the target are considered. A bracket that is partly outside it counts as incomplete.
 - Photos already in a folder when it is added to `auto_run_folders` are not merged unless detection is run on them.
-- If a merge fails, the source photos stay as they are and the job shows the reason.
+- If a merge fails, the source photos and their stacks stay as they are and the job shows the reason.
 - A caller that wants only a list sends `auto_merge: "off"` for that run.
+
+## Stacking
+
+Applies to every HDR merge, automatic or requested. Only `merge_hdr` can turn it off, for one merge. The stack is saved in the same transaction as the merged photo, using the grouping at that moment.
+
+| Sources | Result |
+|---------|--------|
+| None is stacked | New stack: the merged DNG, then the sources in capture order |
+| All stacked sources are in one stack | The DNG goes to the top of that stack and becomes its cover. Sources not yet in it are added at the end. Other members keep their order |
+| In several stacks | The sources move to a new stack under the DNG. Other members stay in their stacks, and a stack left with one photo is dissolved |
+
+- A stack holding several merged DNGs, such as one covering back-to-back brackets, has all of them at the top, in the capture order of their sources.
+- Sources removed or trashed while the merge ran are left out. If none remains, the DNG is not stacked.
+- The user can reorder the stack or change its cover afterwards. Only another merge into the same stack moves DNGs to the top again.
 
 ## Result
 

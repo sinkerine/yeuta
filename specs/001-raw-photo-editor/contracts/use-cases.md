@@ -48,7 +48,7 @@ Each row is one use case in `internal/app`. UI (through HTTP) and agents (throug
 | 5 | `detect_brackets` | `POST /brackets/detect` | Takes a target. Finds brackets and merges those allowed by `auto_merge`; optional settings for this run |
 | 5 | `get_bracket_settings` | `GET /brackets/settings` | Saved defaults |
 | 5 | `update_bracket_settings` | `POST /brackets/settings` | Change or reset saved defaults |
-| 5 | `merge_hdr` | `POST /hdr-merges` | Starts a job |
+| 5 | `merge_hdr` | `POST /hdr-merges` | Starts a job. Stacks the result on top of its sources unless told otherwise. See [bracket-detection.md](./bracket-detection.md#stacking) |
 | 6 | `create_mask` | `POST /photos/{id}/masks` | Starts a job; adjustments through `apply_edit` |
 | 6 | `denoise` | `POST /photos/denoise` | Starts a job. Takes a target. Follows the rules unless told otherwise |
 | 6 | `get_denoise_rules` | `GET /denoise/rules` | Current rules |

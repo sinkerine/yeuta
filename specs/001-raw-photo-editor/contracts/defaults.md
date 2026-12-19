@@ -31,7 +31,7 @@ These are starting points chosen by judgment, not measurement. Each phase checks
 | 5 | HDR merge | Align frames | On, off | On |
 | 5 | HDR merge | Ghost removal | Off, low, medium, high | Medium |
 | 5 | HDR merge | Reference frame | Any source | Middle exposure |
-| 5 | HDR merge | Stack with sources, merged photo as cover | On, off | On, unless a source is already stacked |
+| 5 | HDR merge | Stack with sources, merged photo as cover | On, off | On. Always on for automatic merges. See [bracket-detection.md](./bracket-detection.md#stacking) |
 | 5 | Gain-map JPEG | Base quality, gain map quality | 1 to 100 | 92, 85 |
 | 5 | AVIF | Quality, bit depth | 1 to 100; 8, 10 | 80, 10-bit |
 | 5 | JPEG XL | Distance (0 is lossless) | 0 to 15 | 1.0 |

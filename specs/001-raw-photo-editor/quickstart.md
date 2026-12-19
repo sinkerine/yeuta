@@ -71,5 +71,5 @@ Not part of any test suite. Open a laptop photo, drag exposure and crop, and com
 ## Phases 4 to 6
 
 - **Color**: SC-010 on the generated color target; an old edit renders identically after a new calibration is installed.
-- **HDR**: detect brackets in a set that also has ordinary bursts, change a setting and detect again; run it on one folder and expect marked brackets there merged without confirmation, and none in a sibling folder; merge a handheld bracket and view the export on SDR and HDR displays; a set that cannot be aligned creates no photo.
+- **HDR**: detect brackets in a set that also has ordinary bursts, change a setting and detect again; run it on one folder and expect marked brackets there merged without confirmation, each stacked with its merged DNG at the top, and none in a sibling folder; undo one and expect the earlier grouping back; merge a handheld bracket and view the export on SDR and HDR displays; a set that cannot be aligned creates no photo.
 - **AI**: export a folder with low and high ISO photos and expect only the high ones denoised; repeat with a folder rule, a one-time override and one photo set to off; mask, denoise and revert, and search by description, with outbound network access blocked.
