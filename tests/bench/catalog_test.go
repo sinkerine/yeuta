@@ -23,7 +23,7 @@ import (
 	"github.com/sinkerine/yeuta/tests/testdb"
 )
 
-func catalogBenchmark(t *testing.T) (string, *http.Client, EnvironmentInfo) {
+func catalogBenchmark(t *testing.T, heavy bool) (string, *http.Client, EnvironmentInfo) {
 	t.Helper()
 	scratch, binary := os.Getenv("YEUTA_SCRATCH"), os.Getenv("YEUTA_BENCH_SERVER")
 	if !filepath.IsAbs(scratch) || !filepath.IsAbs(binary) {
@@ -47,7 +47,21 @@ func catalogBenchmark(t *testing.T) (string, *http.Client, EnvironmentInfo) {
 	// Generated originals are observations from a desktop; the real daemon must
 	// not mark them unavailable while scanning its own empty upload root.
 	_, err = pool.Exec(t.Context(), `WITH desktop AS (INSERT INTO computers(name,kind) VALUES('fixture-desktop','desktop') RETURNING id)
- UPDATE library_roots SET computer_id=(SELECT id FROM desktop) WHERE name='generated'; ANALYZE`)
+ UPDATE library_roots SET computer_id=(SELECT id FROM desktop) WHERE name='generated'`)
+	benchMust(t, err)
+	if heavy {
+		_, err = pool.Exec(t.Context(), `UPDATE photo_files SET rel_path='archive/region/'||rel_path;
+   INSERT INTO computers(name,kind) VALUES ('fixture-travel','desktop'),('fixture-backup','desktop');
+   INSERT INTO library_roots(computer_id,name,path) SELECT id,name,'/generated' FROM computers WHERE name IN ('fixture-travel','fixture-backup');
+   INSERT INTO photo_files(photo_id,root_id,rel_path,file_name,size,mtime,available)
+    SELECT f.photo_id,r.id,'copies/'||f.rel_path,f.file_name,f.size,f.mtime,true FROM photo_files f CROSS JOIN library_roots r
+    WHERE (r.name='fixture-travel' AND f.photo_id%3=0) OR (r.name='fixture-backup' AND f.photo_id%4=0);
+   INSERT INTO tags(name) SELECT 'theme-'||i FROM generate_series(1,64) i;
+   INSERT INTO photo_tags(photo_id,tag_id) SELECT p.id,5+(p.id+k)%64 FROM photos p CROSS JOIN generate_series(1,8) k;
+   INSERT INTO collections(name,kind,filter) VALUES ('Saved picks','smart','{"version":1,"rating":{"op":"gte","value":2},"tag":["theme-1","coast"]}')`)
+		benchMust(t, err)
+	}
+	_, err = pool.Exec(t.Context(), `ANALYZE`)
 	benchMust(t, err)
 	address, log := startBenchmarkServer(t, run, binary, dsn, dir("equipment"), dir("cache"), dir("data"), "incoming", dir("originals"))
 	c := &http.Client{Timeout: 10 * time.Second}
@@ -89,17 +103,23 @@ func postBenchmark(ctx context.Context, c *http.Client, url string, body any) (*
 	return c.Do(req)
 }
 
+type catalogQuery struct {
+	name   string
+	filter api.Filter
+	sort   *api.Sort
+	facet  string
+}
+
 func TestCatalogSC002(t *testing.T) {
-	base, c, env := catalogBenchmark(t)
-	type query struct {
-		name   string
-		filter api.Filter
-		sort   *api.Sort
-		facet  string
-	}
+	t.Run("ordinary", func(t *testing.T) { benchmarkCatalogSearch(t, false) })
+	t.Run("heavy", func(t *testing.T) { benchmarkCatalogSearch(t, true) })
+}
+
+func benchmarkCatalogSearch(t *testing.T, heavy bool) {
+	base, c, env := catalogBenchmark(t, heavy)
 	text := func(q string) *api.TextFilter { return &api.TextFilter{Query: q} }
 	filename := api.Sort{By: api.SortFileName}
-	cases := []query{
+	cases := []catalogQuery{
 		{name: "all by filename", sort: &filename},
 		{name: "broad text", filter: api.Filter{Text: text("frame example")}},
 		{name: "short text", filter: api.Filter{Text: text("a")}},
@@ -111,7 +131,19 @@ func TestCatalogSC002(t *testing.T) {
 		{name: "location facet", facet: "location"},
 		{name: "tag facet with rating", facet: "tag", filter: api.Filter{Rating: &api.RatingFilter{Op: api.RatingGTE, Value: 3}}},
 	}
-	var first, complete []time.Duration
+	label := "SC-002-ordinary"
+	if heavy {
+		label = "SC-002-heavy"
+		smart := int64(1)
+		cases = []catalogQuery{
+			{name: "broad recursive text", filter: api.Filter{Text: text("frame example"), Source: &api.FilterSource{Folder: &api.FolderRef{Root: "generated", Path: "archive/region", Recursive: true}}}},
+			{name: "smart and active filter", filter: api.Filter{Source: &api.FilterSource{CollectionID: &smart}, Flag: []api.Flag{api.FlagPick}}},
+			{name: "filename sort with location exclusion", sort: &filename, filter: api.Filter{Location: &api.LocationFilter{NotOn: []string{"fixture-travel"}}}},
+			{name: "heavy tag facet", facet: "tag", filter: api.Filter{Location: &api.LocationFilter{NotOn: []string{"fixture-travel"}}}},
+			{name: "heavy location facet", facet: "location", filter: api.Filter{Tag: []string{"theme-1", "theme-2", "theme-3"}}},
+		}
+	}
+	var first, complete, searchFirst, searchComplete []time.Duration
 	type sample struct {
 		Name       string  `json:"case"`
 		FirstMS    float64 `json:"first_part_ms"`
@@ -164,13 +196,17 @@ func TestCatalogSC002(t *testing.T) {
 			first = append(first, firstPart)
 			complete = append(complete, full)
 			samples = append(samples, sample{q.name, ms(firstPart), ms(full)})
+			if q.facet == "" {
+				searchFirst = append(searchFirst, firstPart)
+				searchComplete = append(searchComplete, full)
+			}
 		}
 	}
-	reportSeries(t, "SC-002", env, 500*time.Millisecond, map[string][]time.Duration{"first_part_or_facet": first, "complete": complete}, samples)
+	reportSeries(t, label, env, 500*time.Millisecond, map[string][]time.Duration{"first_part_or_facet": first, "complete": complete, "search_first_part": searchFirst, "search_complete": searchComplete}, samples)
 }
 
 func TestCatalogSC013(t *testing.T) {
-	base, c, env := catalogBenchmark(t)
+	base, c, env := catalogBenchmark(t, false)
 	var collections api.UpdateCollectionResult
 	w := api.WriteRequest{ClientID: "benchmark", ClientName: "Benchmark"}
 	resp, err := postBenchmark(t.Context(), c, base+"/collections/update", api.UpdateCollectionRequest{WriteRequest: w, Action: "create", Name: "Drop target", Kind: "manual"})

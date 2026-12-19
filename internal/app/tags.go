@@ -98,11 +98,27 @@ func (l *Library) UpdateTag(ctx context.Context, req api.UpdateTagRequest, sourc
 			return
 		}
 		clientID := operationEventClient(req.WriteRequest, source)
+		if req.Action == "rename" && name == old {
+			return result, nil
+		}
+		// Tag locks fence membership edits. Lock affected photos in the same order
+		// as photo batches, and version the visible tag list even on rename.
+		rows, err = tx.Query(ctx, `WITH affected AS MATERIALIZED (
+    SELECT p.id FROM photo_tags t JOIN photos p ON p.id=t.photo_id
+    WHERE t.tag_id=$1 ORDER BY p.id FOR NO KEY UPDATE OF p
+  ), revised AS (
+    UPDATE photos p SET revision=p.revision+1 FROM affected a WHERE p.id=a.id RETURNING p.id
+  ) SELECT id FROM revised ORDER BY id`, req.TagID)
+		if err != nil {
+			return
+		}
+		affected, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+		if err != nil {
+			return result, err
+		}
+		result.Count = len(affected)
 		switch req.Action {
 		case "rename":
-			if name == old {
-				return result, nil
-			}
 			_, err = tx.Exec(ctx, `UPDATE tags SET name=$2 WHERE id=$1`, req.TagID, name)
 			if err != nil {
 				var pgErr *pgconn.PgError
@@ -125,6 +141,11 @@ func (l *Library) UpdateTag(ctx context.Context, req api.UpdateTagRequest, sourc
 		}
 		if req.Action != "delete" {
 			if err = rewriteSmartTag(ctx, tx, old, name, clientID); err != nil {
+				return
+			}
+		}
+		if len(affected) > 0 {
+			if err = change.Record(ctx, tx, api.ChangeEvent{Kind: api.ChangePhoto, IDs: affected, Fields: []string{"tags"}, ClientID: clientID}); err != nil {
 				return
 			}
 		}

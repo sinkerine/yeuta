@@ -75,7 +75,7 @@ func replayChange[T any](ctx context.Context, db interface {
 	}
 	var raw []byte
 	var match bool
-	err := db.QueryRow(ctx, `SELECT result->'value',coalesce(result->'request'=to_jsonb($2::text),false) FROM applied_changes WHERE change_id=$1`, id, string(request)).Scan(&raw, &match)
+	err := db.QueryRow(ctx, `SELECT result,request=$2 FROM applied_changes WHERE change_id=$1`, id, string(request)).Scan(&raw, &match)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -96,8 +96,8 @@ func saveChange(ctx context.Context, tx pgx.Tx, id pgtype.UUID, request []byte, 
 	if err != nil {
 		return err
 	}
-	cmd, err := tx.Exec(ctx, `INSERT INTO applied_changes(change_id,computer_id,result)
- SELECT $1,id,jsonb_build_object('request',to_jsonb($2::text),'value',$3::jsonb) FROM computers WHERE kind='server'
+	cmd, err := tx.Exec(ctx, `INSERT INTO applied_changes(change_id,computer_id,request,result)
+ SELECT $1,id,$2,$3::jsonb FROM computers WHERE kind='server'
  ON CONFLICT (change_id) DO UPDATE SET result=excluded.result`, id, string(request), raw)
 	if err == nil && cmd.RowsAffected() != 1 {
 		return errors.New("server computer missing for applied change")

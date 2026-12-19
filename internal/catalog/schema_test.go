@@ -26,6 +26,10 @@ func TestPhase1Schema(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	var versions []int64
+	if err := pool.QueryRow(ctx, `SELECT array_agg(version_id ORDER BY version_id) FROM goose_db_version WHERE version_id>0 AND is_applied`).Scan(&versions); err != nil || !slices.Equal(versions, []int64{1}) {
+		t.Fatalf("Phase 1 migration versions: %v (%v)", versions, err)
+	}
 	var tables []string
 	err = pool.QueryRow(ctx, `SELECT array_agg(tablename ORDER BY tablename) FROM pg_tables WHERE schemaname='public' AND tablename!='goose_db_version'`).Scan(&tables)
 	want := []string{"applied_changes", "collection_photos", "collections", "computers", "jobs", "library_roots", "operation_items", "operations", "photo_files", "photo_tags", "photos", "tags", "watched_folders"}
@@ -85,12 +89,13 @@ func TestPhase1Schema(t *testing.T) {
 	exec(insertFile, photo, "other/frame.arw", "first")
 	reject("23505", insertFile, photo, "folder/frame.arw", "first")
 	const change = "00000000-0000-0000-0000-000000000012"
-	const apply = `INSERT INTO applied_changes (change_id,computer_id,result) VALUES ($1,$2,'{"ok":true}')`
+	const apply = `INSERT INTO applied_changes (change_id,computer_id,request,result) VALUES ($1,$2,'example request','{"ok":true}')`
+	reject("23502", `INSERT INTO applied_changes(change_id,computer_id,result) VALUES ($1,$2,'{}')`, change, server)
 	exec(apply, change, server)
 	reject("23505", apply, change, desktop)
 	reject("23503", apply, "00000000-0000-0000-0000-000000000013", "00000000-0000-0000-0000-000000000014")
 	var applied bool
-	if err := pool.QueryRow(ctx, `SELECT (result->>'ok')::boolean FROM applied_changes WHERE change_id=$1`, change).Scan(&applied); err != nil || !applied {
+	if err := pool.QueryRow(ctx, `SELECT (result->>'ok')::boolean AND request='example request' FROM applied_changes WHERE change_id=$1`, change).Scan(&applied); err != nil || !applied {
 		t.Fatalf("applied result = %t: %v", applied, err)
 	}
 	exec(`INSERT INTO tags (name) VALUES ('Harbor')`)
@@ -101,7 +106,17 @@ func TestPhase1Schema(t *testing.T) {
 	} {
 		reject("23514", statement)
 	}
-	exec(`INSERT INTO operations (type,source) VALUES ('rating','system')`)
+	exec(`INSERT INTO tags(name) VALUES ('Straße')`)
+	reject("23505", `INSERT INTO tags(name) VALUES ('STRASSE')`)
+	var collectionID, next, operationID int64
+	if err := pool.QueryRow(ctx, `INSERT INTO collections(name,kind) VALUES('Album','manual') RETURNING id,next_position`).Scan(&collectionID, &next); err != nil || next != 0 {
+		t.Fatalf("collection initial position %d: %v", next, err)
+	}
+	exec(`INSERT INTO operations(type,source,collection_id) VALUES ('update_collection','system',$1)`, collectionID)
+	exec(`DELETE FROM collections WHERE id=$1`, collectionID)
+	if err := pool.QueryRow(ctx, `SELECT collection_id FROM operations`).Scan(&operationID); err != nil || operationID != collectionID {
+		t.Fatalf("operation collection identity %d: %v", operationID, err)
+	}
 	exec(`INSERT INTO operation_items (operation_id,photo_id) SELECT id,$1 FROM operations`, photo)
 	exec(`DELETE FROM photo_files WHERE photo_id=$1`, photo)
 	exec(`DELETE FROM photos WHERE id=$1`, photo)
