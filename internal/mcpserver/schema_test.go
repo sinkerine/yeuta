@@ -134,11 +134,14 @@ func TestPublishedToolSchemas(t *testing.T) {
 	}
 	for _, tool := range []string{"update_photos", "set_lens_profile", "update_collection"} {
 		assert(tool, "target.photo_ids", "maxItems", nil)
-		assert(tool, "target.photo_ids", "description", fmt.Sprintf("At most %d explicit photo IDs; larger targets return too_many.", api.MaxExplicitTargetPhotos))
+		assert(tool, "target.photo_ids", "uniqueItems", nil)
+		assert(tool, "target.photo_ids", "description", fmt.Sprintf("Unique positive photo IDs. At most %d explicit photo IDs; larger targets return too_many.", api.MaxExplicitTargetPhotos))
 		assert(tool, "target.folder.recursive", "default", api.DefaultFolderRecursive)
 		assert(tool, "dry_run", "default", false)
 		assert(tool, "offset", "default", 0)
 	}
+	assert("update_collection", "photo_ids", "uniqueItems", nil)
+	assert("update_collection", "photo_ids", "description", "Unique positive photo IDs.")
 	for _, tool := range []string{"list_library_folders", "update_library_folder"} {
 		assert(tool, "folder.recursive", "default", api.DefaultFolderRecursive)
 	}

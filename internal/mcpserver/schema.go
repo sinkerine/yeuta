@@ -141,14 +141,16 @@ func annotateSchema(schema *jsonschema.Schema) {
 		case "photo_ids":
 			field.Items.Minimum = new(float64(1))
 			field.MinItems = new(1)
-			field.UniqueItems = true
+			// The schema sees float64 numbers, which can conflate adjacent
+			// int64 IDs. The shared target resolver checks typed IDs exactly.
+			field.Description = "Unique positive photo IDs."
 		case "source":
 			requireExactlyOne(field, "folder", "collection_id")
 		case "target":
 			requireExactlyOne(field, "photo_ids", "folder")
 			// Let the app return too_many with the actual count instead of a
 			// schema error for an oversized explicit target.
-			field.Properties["photo_ids"].Description = fmt.Sprintf("At most %d explicit photo IDs; larger targets return too_many.", api.MaxExplicitTargetPhotos)
+			field.Properties["photo_ids"].Description += fmt.Sprintf(" At most %d explicit photo IDs; larger targets return too_many.", api.MaxExplicitTargetPhotos)
 			field.DependentRequired = map[string][]string{"filter": {"folder"}, "max_photos": {"folder"}}
 			if filter := field.Properties["filter"]; filter != nil {
 				delete(filter.Properties, "source")
