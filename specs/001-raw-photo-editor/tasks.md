@@ -150,18 +150,18 @@ T039 is written first in its failing state, and T040 makes it pass, so the step 
 | 6 | T054a |  |
 | 7 | T055 |  |
 
-- [ ] T043 [US3] Write tests in `client/client_test.go` for errors, event reconnecting and refetching, then implement `client/` (S3.1, S3.4)
-- [ ] T044 [US1] Create the client shell in `cmd/yeuta/main.go` and `ui/app.go`, and serve the web build from `internal/httpapi/static.go` (FR-012)
-- [ ] T045 [P] [US1] Write `ui.Tester` tests in `ui/library/grid_test.go`, then implement the virtualized grid and thumbnail cache in `ui/library/grid.go` (S1.1, FR-003)
-- [ ] T046 [P] [US7] Write tests in `ui/library/selection_test.go` for click, toggle, range, Shift with arrows, box, select all, invert, clear, off-screen photos, the active photo, and photos leaving the filter, then implement `ui/library/selection.go` using the S1 result (S7.1, S7.2, FR-044, E06)
-- [ ] T047 [P] [US1] Write tests in `ui/library/culling_test.go` for keyboard rating, flags and labels, immediate display, rollback on failure, and the grid not jumping after an edit, then implement `ui/library/culling.go` (S1.4, FR-005, E07)
-- [ ] T048 [P] [US6] Write tests in `ui/library/filterbar_test.go` for combining, turning off and on, clearing, counts and saving as a smart collection, then implement `ui/library/filterbar.go` (S6.1, S6.3, S6.4, S6.5)
-- [ ] T049 [P] [US7] Write tests in `ui/library/batch_test.go` for batch actions, folder actions with and without subfolders, the affected count, failures listed, undo and redo, then implement `ui/library/batch.go` and `ui/library/sidebar.go` (S7.3, S7.8, S7.9, FR-045, FR-062, E08)
-- [ ] T050 [P] [US7] Write tests in `ui/library/upload_test.go` for drops on the grid and on a manual collection, then implement `ui/library/upload.go`, the desktop path in `cmd/yeuta/drop_desktop.go` and the web listener in `cmd/yeuta/drop_js.go` (S7.7, FR-046)
-- [ ] T051 [P] [US1] Implement views for folders, equipment errors, missing calibration, choosing or clearing a lens profile override, jobs and photo details in `ui/library/details.go`, tested in `ui/library/details_test.go` (FR-036, FR-037)
-- [ ] T052 Write benchmarks in `tests/bench/library_test.go` for a change reaching other clients, batch actions from the UI, and selecting all of 100,000 photos (SC-005, SC-013, SC-015)
-- [ ] T053 [US1] Write the Phase 1 E2E journey in `tests/e2e/library_test.go`: desktop build, web and MCP client, including a server restart and a 5 GB web drop (S1.1, S1.3, S3.1, S7.7, FR-012)
-- [ ] T054 **Verifier**: Run the Phase 1 E2E journey through `agent-job`, the quickstart scenarios, and measure SC-005, SC-013 and SC-015 (SC-005, SC-013, SC-015, SC-007, SC-016)
+- [X] T043 [US3] Write tests in `client/client_test.go` for errors, event reconnecting and refetching, then implement `client/` (S3.1, S3.4)
+- [X] T044 [US1] Create the client shell in `cmd/yeuta/main.go` and `ui/app.go`, and serve the web build from `internal/httpapi/static.go` (FR-012)
+- [X] T045 [P] [US1] Write `ui.Tester` tests in `ui/library/grid_test.go`, then implement the virtualized grid and thumbnail cache in `ui/library/grid.go` (S1.1, FR-003)
+- [X] T046 [P] [US7] Write tests in `ui/library/selection_test.go` for click, toggle, range, Shift with arrows, box, select all, invert, clear, off-screen photos, the active photo, and photos leaving the filter, then implement `ui/library/selection.go` using the S1 result (S7.1, S7.2, FR-044, E06)
+- [X] T047 [P] [US1] Write tests in `ui/library/culling_test.go` for keyboard rating, flags and labels, immediate display, rollback on failure, and the grid not jumping after an edit, then implement `ui/library/culling.go` (S1.4, FR-005, E07)
+- [X] T048 [P] [US6] Write tests in `ui/library/filterbar_test.go` for combining, turning off and on, clearing, counts and saving as a smart collection, then implement `ui/library/filterbar.go` (S6.1, S6.3, S6.4, S6.5)
+- [X] T049 [P] [US7] Write tests in `ui/library/batch_test.go` for batch actions, folder actions with and without subfolders, the affected count, failures listed, undo and redo, then implement `ui/library/batch.go` and `ui/library/sidebar.go` (S7.3, S7.8, S7.9, FR-045, FR-062, E08)
+- [X] T050 [P] [US7] Write tests in `ui/library/upload_test.go` for drops on the grid and on a manual collection, then implement `ui/library/upload.go`, the desktop path in `cmd/yeuta/drop_desktop.go` and the web listener in `cmd/yeuta/drop_js.go` (S7.7, FR-046)
+- [X] T051 [P] [US1] Implement views for folders, equipment errors, missing calibration, choosing or clearing a lens profile override, jobs and photo details in `ui/library/details.go`, tested in `ui/library/details_test.go` (FR-036, FR-037)
+- [X] T052 Write benchmarks in `tests/bench/library_test.go` for a change reaching other clients, batch actions from the UI, and selecting all of 100,000 photos (SC-005, SC-013, SC-015)
+- [X] T053 [US1] Write the Phase 1 E2E journey in `tests/e2e/library_test.go`: desktop build, web and MCP client, including a server restart and a 5 GB web drop (S1.1, S1.3, S3.1, S7.7, FR-012)
+- [X] T054 **Verifier**: Run the Phase 1 E2E journey through `agent-job`, the quickstart scenarios, and measure SC-005, SC-013 and SC-015 (SC-005, SC-013, SC-015, SC-007, SC-016)
 - [ ] T054a Create `Dockerfile` and `.dockerignore` at the repository root to build the `yeutad` service (including the `js/wasm` web build) from the local repository with `CGO_ENABLED=0`, and verify the image builds and starts `yeutad`
 - [ ] T055 **Reviewer**: Review the complete Phase 1 diff
 
