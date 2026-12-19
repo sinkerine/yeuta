@@ -438,6 +438,9 @@ func TestCreateUploadReplaysChangeID(t *testing.T) {
 		t.Fatal(err)
 	}
 	req.FileName = "second.arw"
+	_, err = uploads.CreateUpload(t.Context(), req)
+	operationCode(t, err, api.Conflict)
+	req.FileName = "first.arw"
 	replay, err := uploads.CreateUpload(t.Context(), req)
 	if err != nil || replay != first || len(uploads.tickets) != 1 {
 		t.Fatalf("replay=%+v first=%+v err=%v tickets=%d", replay, first, err, len(uploads.tickets))

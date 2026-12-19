@@ -100,7 +100,7 @@ func (u *Uploads) CreateUpload(ctx context.Context, request api.CreateUploadRequ
 		if u.pool == nil {
 			return result, api.Error{Code: api.Unavailable, Message: "upload change recording is unavailable"}
 		}
-		result, err = applyChange(ctx, u.pool, request.WriteRequest, allocate)
+		result, err = applyChange(ctx, u.pool, request.WriteRequest, allocate, request)
 	}
 	// A replay returns the recorded URL without recreating a used, expired, or
 	// process-local ticket. A newly allocated ticket is published after commit.

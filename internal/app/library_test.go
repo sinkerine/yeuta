@@ -118,6 +118,13 @@ func TestLibraryUseCases(t *testing.T) {
 		t.Fatal(latest)
 	}
 	req.ChangeID = "7e2897c3-0000-4000-a000-000000000001"
+	_, err = app.UpdateLibraryFolder(ctx, req)
+	var conflict api.Error
+	if !errors.As(err, &conflict) || conflict.Code != api.Conflict {
+		t.Fatalf("different folders request replayed: %v", err)
+	}
+	req.Action = "watch"
+
 	replay, err := app.UpdateLibraryFolder(ctx, req)
 	must(err)
 	if !replay.Folder.Watched {
@@ -147,6 +154,18 @@ func TestLibraryUseCases(t *testing.T) {
 	must(err)
 	_, err = app.CancelJob(ctx, api.CancelJobRequest{JobID: *rescan.JobID})
 	must(err)
+	cancel := api.CancelJobRequest{WriteRequest: api.WriteRequest{ChangeID: "7e2897c3-0000-4000-a000-000000000022"}, JobID: firstJobID}
+	sameCancel, err := app.CancelJob(ctx, cancel)
+	must(err)
+	if sameCancel.ID != firstJobID || sameCancel.State != api.JobCancelled {
+		t.Fatalf("cancel: %+v", sameCancel)
+	}
+	cancel.JobID++
+	_, err = app.CancelJob(ctx, cancel)
+	if !errors.As(err, &conflict) || conflict.Code != api.Conflict {
+		t.Fatalf("different cancel replayed: %v", err)
+	}
+
 	state := api.JobCancelled
 	listed, err := app.ListJobs(ctx, api.ListJobsRequest{State: &state})
 	must(err)

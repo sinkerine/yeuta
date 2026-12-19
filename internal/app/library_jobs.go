@@ -42,6 +42,9 @@ func getJob(ctx context.Context, q jobQuerier, req api.GetJobRequest) (api.Job, 
 	row := q.QueryRow(ctx, `SELECT `+jobFields+`,error,CASE WHEN jsonb_typeof(result)='array' THEN
    coalesce((SELECT jsonb_agg(item ORDER BY ordinal) FROM
      (SELECT item,ordinal FROM jsonb_array_elements(result) WITH ORDINALITY AS a(item,ordinal) OFFSET $2 LIMIT $3) AS page),'[]')
+   WHEN type='target_batch' AND result IS NOT NULL THEN result - 'processed' || jsonb_build_object('items',
+    coalesce((SELECT jsonb_agg(item ORDER BY ordinal) FROM
+      (SELECT item,ordinal FROM jsonb_array_elements(result->'items') WITH ORDINALITY AS a(item,ordinal) OFFSET $2 LIMIT $3) AS page),'[]'))
    WHEN $2=0 THEN result END FROM jobs WHERE id=$1`, req.JobID, req.Offset, api.JobResultPageSize)
 	job, err := scanJob(row, true)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -73,5 +76,5 @@ func (l *Library) CancelJob(ctx context.Context, req api.CancelJobRequest) (api.
 			return api.Job{}, err
 		}
 		return getJob(ctx, tx, api.GetJobRequest{JobID: req.JobID})
-	})
+	}, req)
 }

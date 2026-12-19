@@ -98,7 +98,7 @@ func (q *Queue) claimByType(ctx context.Context, lease time.Duration, kind *stri
 				state = CASE WHEN cancel_requested THEN 'cancelled' WHEN attempts >= $1 THEN 'failed' ELSE 'queued' END,
 				error = CASE WHEN NOT cancel_requested AND attempts >= $1 THEN 'job lease expired after maximum attempts' END,
 				finished_at = CASE WHEN cancel_requested OR attempts >= $1 THEN clock_timestamp() END,
-				progress = CASE WHEN NOT cancel_requested AND attempts < $1 THEN 0 ELSE progress END,
+				progress = CASE WHEN NOT cancel_requested AND attempts < $1 AND result IS NULL THEN 0 ELSE progress END,
 				lease_until = NULL,
 				updated_at = clock_timestamp()
 			FROM expired WHERE j.id = expired.id RETURNING j.id`, maxAttempts)
@@ -177,6 +177,22 @@ func invalidLease() error {
 	return api.Error{Code: api.InvalidArgument, Message: "lease must be at least one microsecond"}
 }
 
+// LockCheckpoint fences a handler's transaction with its current claim.
+func LockCheckpoint(ctx context.Context, tx pgx.Tx, claim Claim) (result json.RawMessage, cancelled bool, err error) {
+	err = tx.QueryRow(ctx, `WITH owned AS MATERIALIZED (
+ SELECT result,cancel_requested,lease_until FROM jobs WHERE id=$1 AND attempts=$2 AND state='running' FOR UPDATE
+ ) SELECT result,cancel_requested FROM owned WHERE lease_until>clock_timestamp()`, claim.Job.ID, claim.Job.Attempts).Scan(&result, &cancelled)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = ErrLeaseLost
+	}
+	return
+}
+
+// RecordCheckpoint publishes progress already saved in the same transaction.
+func RecordCheckpoint(ctx context.Context, tx pgx.Tx, claim Claim) error {
+	return recordJobs(ctx, tx, []int64{claim.Job.ID})
+}
+
 func (q *Queue) UpdateProgress(ctx context.Context, claim Claim, progress float64) error {
 	if math.IsNaN(progress) || progress < 0 || progress > 1 {
 		return api.Error{Code: api.InvalidArgument, Message: "progress must be between 0 and 1"}
@@ -199,7 +215,7 @@ func (q *Queue) Fail(ctx context.Context, claim Claim, reason string) error {
 func (q *Queue) finish(ctx context.Context, claim Claim, state api.JobState, result json.RawMessage, reason *string) error {
 	return q.updateClaim(ctx, claim, `
 		state = CASE WHEN j.cancel_requested THEN 'cancelled' ELSE $3::text END,
-		result = CASE WHEN NOT j.cancel_requested THEN $4::jsonb END,
+		result = coalesce(CASE WHEN NOT j.cancel_requested THEN $4::jsonb END, j.result),
 		error = CASE WHEN NOT j.cancel_requested THEN $5::text END,
 		progress = CASE WHEN NOT j.cancel_requested AND $3 = 'succeeded' THEN 1 ELSE j.progress END,
 		lease_until = NULL, finished_at = clock_timestamp(), updated_at = clock_timestamp()`, `true`, state, result, reason)

@@ -292,6 +292,16 @@ func (p *Profiles) Match(makeName, model, lensName string) (cameraID, lensID str
 	return cameraID, lensID
 }
 
+// HasLensProfile reports whether the accepted profile set contains the lens ID.
+func (p *Profiles) HasLensProfile(id string) bool {
+	for _, lensID := range p.lenses {
+		if lensID == id {
+			return true
+		}
+	}
+	return false
+}
+
 // AcceptsRawExtension checks the enabled camera profile's RAW allowlist.
 // Yeuta-generated HDR DNGs bypass this check at the caller.
 func (p *Profiles) AcceptsRawExtension(cameraID, extension string) bool {

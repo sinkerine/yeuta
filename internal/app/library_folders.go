@@ -145,5 +145,5 @@ func (l *Library) UpdateLibraryFolder(ctx context.Context, req api.UpdateLibrary
 		}
 		result.Folder = folders[0]
 		return result, nil
-	})
+	}, req)
 }

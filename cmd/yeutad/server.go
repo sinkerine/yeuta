@@ -113,7 +113,7 @@ func runServer(ctx context.Context, cfg config, listener net.Listener) error {
 	background, cancelBackground := context.WithCancel(ctx)
 	defer cancelBackground()
 	var tasks sync.WaitGroup
-	failures := make(chan error, 5)
+	failures := make(chan error, 6)
 	launch := func(message string, run func() error) {
 		tasks.Go(func() {
 			if err := run(); err != nil && !errors.Is(err, http.ErrServerClosed) && background.Err() == nil {
@@ -129,6 +129,7 @@ func runServer(ctx context.Context, cfg config, listener net.Listener) error {
 			return queue.Work(background, kind, jobLease, func(ctx context.Context, input json.RawMessage) error { return watcher.HandleJob(ctx, kind, input) })
 		})
 	}
+	launch("target batch worker stopped", func() error { return library.WorkTargetBatches(background, queue, jobLease) })
 	launch("HTTP server stopped", func() error { return httpServer.Serve(listener) })
 	slog.Info("yeutad serving")
 	var runErr error

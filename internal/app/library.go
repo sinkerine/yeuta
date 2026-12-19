@@ -2,14 +2,11 @@ package app
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"os"
 	"runtime"
 	"sync"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/sinkerine/yeuta/api"
 	"github.com/sinkerine/yeuta/internal/catalog"
@@ -44,41 +41,6 @@ func NewLibrary(pool *pgxpool.Pool, roots map[string]string, equipmentDir, cache
 
 func invalid(message string) error  { return api.Error{Code: api.InvalidArgument, Message: message} }
 func notFound(message string) error { return api.Error{Code: api.NotFound, Message: message} }
-
-// applyChange serializes replay by UUID and stores successful results in the
-// same transaction as the mutation. The caller owns any in-memory publication.
-func applyChange[T any](ctx context.Context, pool *pgxpool.Pool, req api.WriteRequest, apply func(pgx.Tx) (T, error)) (result T, err error) {
-	if err = req.ValidateClientID(); err != nil {
-		return
-	}
-	var id pgtype.UUID
-	if req.ChangeID != "" && id.Scan(req.ChangeID) != nil {
-		return result, invalid("change_id must be a UUID")
-	}
-	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		if id.Valid {
-			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text, 52937))`, id); err != nil {
-				return err
-			}
-			var raw []byte
-			err := tx.QueryRow(ctx, `SELECT result FROM applied_changes WHERE change_id=$1`, id).Scan(&raw)
-			if err == nil {
-				return json.Unmarshal(raw, &result)
-			}
-			if !errors.Is(err, pgx.ErrNoRows) {
-				return err
-			}
-		}
-		var err error
-		result, err = apply(tx)
-		if err != nil || !id.Valid {
-			return err
-		}
-		_, err = tx.Exec(ctx, `INSERT INTO applied_changes(change_id,computer_id,result) SELECT $1,id,$2 FROM computers WHERE kind='server'`, id, result)
-		return err
-	})
-	return
-}
 
 func (l *Library) ListEquipment(_ context.Context, _ api.ListEquipmentRequest) (api.ListEquipmentResult, error) {
 	return l.profiles.Snapshot().List(), nil
