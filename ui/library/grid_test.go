@@ -489,3 +489,144 @@ func (retryGridReads) GetThumbnail(_ context.Context, request api.GetThumbnailRe
 	}
 	return api.GetThumbnailResult{}, api.Error{Code: api.Unavailable, Message: "try again"}
 }
+
+type gridRemountSummaryAPI struct {
+	fakeClient
+	calls chan gridRemountFlight
+}
+
+type gridRemountFlight struct {
+	ctx     context.Context
+	ids     []int64
+	respond chan api.GetPhotoSummariesResult
+}
+
+func (a gridRemountSummaryAPI) GetPhotoSummaries(ctx context.Context, req api.GetPhotoSummariesRequest) (api.GetPhotoSummariesResult, error) {
+	if slices.Contains(req.PhotoIDs, 11) {
+		ch := make(chan api.GetPhotoSummariesResult, 1)
+		a.calls <- gridRemountFlight{ctx: ctx, ids: slices.Clone(req.PhotoIDs), respond: ch}
+		return <-ch, nil
+	}
+	out := make([]api.PhotoSummary, 0, len(req.PhotoIDs))
+	for _, id := range req.PhotoIDs {
+		out = append(out, api.PhotoSummary{PhotoID: id, Rating: 0})
+	}
+	return api.GetPhotoSummariesResult{Photos: out}, nil
+}
+
+func (gridRemountSummaryAPI) GetThumbnail(context.Context, api.GetThumbnailRequest) (api.GetThumbnailResult, error) {
+	return api.GetThumbnailResult{}, api.Error{Code: api.NotFound, Message: "none"}
+}
+
+func TestGridLateSummaryAfterScrollOutAndRemount(t *testing.T) {
+	service := gridRemountSummaryAPI{calls: make(chan gridRemountFlight, 8)}
+	dispatch := make(chan func(), 128)
+	model := NewModel(t.Context(), service, func(fn func()) { dispatch <- fn })
+	s := model.Snapshot()
+	for i := range 200 {
+		s.OrderedIDs = append(s.OrderedIDs, int64(11+i))
+	}
+	s.Loaded, s.Total = true, len(s.OrderedIDs)
+	model.state.Set(s)
+
+	tester := ui.NewTester(func() { Grid(model) }, 680, 460)
+	defer tester.Close()
+	drain := func() {
+		for {
+			select {
+			case fn := <-dispatch:
+				fn()
+			default:
+				tester.Frame()
+				return
+			}
+		}
+	}
+	nextFlight := func() gridRemountFlight {
+		t.Helper()
+		deadline := time.After(2 * time.Second)
+		for {
+			drain()
+			select {
+			case f := <-service.calls:
+				return f
+			default:
+			}
+			select {
+			case f := <-service.calls:
+				return f
+			case fn := <-dispatch:
+				fn()
+				tester.Frame()
+			case <-time.After(10 * time.Millisecond):
+				tester.Advance(10 * time.Millisecond)
+			case <-deadline:
+				t.Fatal("timed out waiting for Photo 11 summary request")
+			}
+		}
+	}
+
+	// Capture the initial summary request for Photo 11 and hold its reply.
+	oldFlight := nextFlight()
+
+	// Scroll down far enough that Photo 11 and its entire initial batch unmount.
+	tester.Scroll(ui.Point{X: 200, Y: 200}, 0, 4200)
+	drain()
+	if _, mounted := tester.Find("Photo 11"); mounted {
+		t.Fatal("Photo 11 did not scroll out of mount window")
+	}
+	if oldFlight.ctx.Err() != context.Canceled {
+		t.Fatalf("scrolling out did not cancel old summary request: %v", oldFlight.ctx.Err())
+	}
+
+	// Scroll back to the top until Photo 11 is mounted again.
+	tester.Scroll(ui.Point{X: 200, Y: 200}, 0, -4200)
+	drain()
+	if _, mounted := tester.Find("Photo 11"); !mounted {
+		t.Fatal("Photo 11 did not remount after scrolling back")
+	}
+
+	// Deliver the fresh summary for the remounted cell.
+	freshFlight := nextFlight()
+	freshPhotos := make([]api.PhotoSummary, 0, len(freshFlight.ids))
+	for _, id := range freshFlight.ids {
+		if id == 11 {
+			freshPhotos = append(freshPhotos, api.PhotoSummary{PhotoID: 11, Revision: 9, Rating: 4, Flag: api.FlagPick})
+		} else {
+			freshPhotos = append(freshPhotos, api.PhotoSummary{PhotoID: id})
+		}
+	}
+	freshFlight.respond <- api.GetPhotoSummariesResult{Photos: freshPhotos}
+	deadline := time.After(2 * time.Second)
+	for !tester.HasExactText("4 ★ · pick") {
+		select {
+		case fn := <-dispatch:
+			fn()
+			tester.Frame()
+		case <-deadline:
+			t.Fatalf("fresh summary not shown after remount: %v", tester.Texts())
+		}
+	}
+
+	// Now deliver the late reply from before scroll-out and verify it is ignored.
+	oldPhotos := make([]api.PhotoSummary, 0, len(oldFlight.ids))
+	for _, id := range oldFlight.ids {
+		if id == 11 {
+			oldPhotos = append(oldPhotos, api.PhotoSummary{PhotoID: 11, Revision: 2, Rating: 1, Flag: api.FlagReject})
+		} else {
+			oldPhotos = append(oldPhotos, api.PhotoSummary{PhotoID: id})
+		}
+	}
+	oldFlight.respond <- api.GetPhotoSummariesResult{Photos: oldPhotos}
+	for range 10 {
+		select {
+		case fn := <-dispatch:
+			fn()
+			tester.Frame()
+		case <-time.After(15 * time.Millisecond):
+		}
+	}
+	if !tester.HasExactText("4 ★ · pick") || tester.HasExactText("1 ★ · reject") {
+		t.Fatalf("late reply after remount corrupted cell summary: %v", tester.Texts())
+	}
+}

@@ -93,7 +93,7 @@ func (s *e2eStack) startBrowser(browser string) *webDriver {
 	}
 
 	w := &webDriver{
-		t:          s.t,
+		t:          s.rootT,
 		browser:    browser,
 		baseURL:    fmt.Sprintf("http://127.0.0.1:%d", port),
 		cmd:        cmd,
@@ -101,7 +101,8 @@ func (s *e2eStack) startBrowser(browser string) *webDriver {
 		http:       &http.Client{Timeout: 120 * time.Second},
 		profileDir: profileDir,
 	}
-	s.t.Cleanup(w.close)
+	s.resources.addDir(profileDir)
+	s.rootT.Cleanup(w.close)
 
 	s.waitUntil(driverBin+" ready", 20*time.Second, func() (bool, error) {
 		var status struct {

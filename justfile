@@ -94,9 +94,14 @@ e2e: build-server
     }
     trap 'interrupt 130' INT
     trap 'interrupt 143' TERM
-    "$run/e2e.test" -test.count=1 -test.v -test.parallel=1 -test.timeout=55m -test.run '^TestPhase1LibraryJourney$' &
+    status=0
+    "$run/e2e.test" -test.count=1 -test.v -test.parallel=1 -test.timeout=50m -test.run '^TestPhase1LibraryJourney$' &
     e2e_pid=$!
-    wait "$e2e_pid"
+    wait "$e2e_pid" || status=1
+    "$run/e2e.test" -test.count=1 -test.v -test.parallel=1 -test.timeout=5m -test.run '^TestUploadBrowserInterruptions$' &
+    e2e_pid=$!
+    wait "$e2e_pid" || status=1
+    exit "$status"
 
 # Build the pinned mygo web client under the workspace scratch directory.
 build-web:

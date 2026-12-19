@@ -384,3 +384,169 @@ func TestDetailsLensRejectsUnusableQuery(t *testing.T) {
 		}
 	}
 }
+
+type detailsCalibrationAPI struct {
+	fakeClient
+	photos    map[int64]api.Photo
+	equipment api.ListEquipmentResult
+	lensCalls chan api.SetLensProfileRequest
+}
+
+func (a detailsCalibrationAPI) GetPhoto(_ context.Context, req api.GetPhotoRequest) (api.Photo, error) {
+	return a.photos[req.PhotoID], nil
+}
+
+func (a detailsCalibrationAPI) ListEquipment(context.Context) (api.ListEquipmentResult, error) {
+	return a.equipment, nil
+}
+
+func (a detailsCalibrationAPI) SetLensProfile(_ context.Context, req api.SetLensProfileRequest, _ int) (client.ActionResult, error) {
+	a.lensCalls <- req
+	if req.DryRun {
+		return client.ActionResult{Preview: &api.TargetPreview{
+			Count:     len(req.Target.PhotoIDs),
+			PhotoIDs:  slices.Clone(req.Target.PhotoIDs),
+			FileNames: []string{"p17.arw", "p41.arw", "p91.arw"},
+		}}, nil
+	}
+	return client.ActionResult{Batch: &api.BatchResult{
+		OperationID: 88,
+		Applied:     len(req.Target.PhotoIDs),
+	}}, nil
+}
+
+func TestDetailsCameraCalibrationAndUnmatchedProfileMessages(t *testing.T) {
+	calFalse := false
+	service := detailsCalibrationAPI{
+		photos: map[int64]api.Photo{
+			101: {
+				ID:              101,
+				Metadata:        api.PhotoMetadata{CameraModel: "Uncalibrated Cam"},
+				CameraProfileID: "cam-uncal",
+				DevelopStatus:   "ready",
+			},
+			102: {
+				ID:            102,
+				Metadata:      api.PhotoMetadata{CameraModel: "Unknown Cam"},
+				DevelopStatus: "no_profile",
+				Error:         "No matching camera profile",
+			},
+		},
+		equipment: api.ListEquipmentResult{
+			Profiles: []api.EquipmentProfile{
+				{ID: "cam-uncal", Kind: "camera", Enabled: true, ColorCalibrationAvailable: &calFalse},
+			},
+		},
+	}
+	queue := make(chan func(), 16)
+	model := NewModel(t.Context(), service, func(f func()) { queue <- f })
+	model.SetSelection(map[int64]bool{101: true}, 101)
+	view := ui.NewTester(func() { Details(model) }, 320, 950)
+	defer view.Close()
+
+	detailsTestWait(t, view, queue, "Camera profile: cam-uncal")
+	detailsTestWait(t, view, queue, "Color calibration missing; using baseline color")
+	if view.HasExactText("No matching camera profile") {
+		t.Fatalf("uncalibrated matched photo showed unmatched message: %q", view.Texts())
+	}
+	if view.HasExactText("Color calibration available") {
+		t.Fatalf("uncalibrated photo showed calibrated message: %q", view.Texts())
+	}
+
+	model.SetSelection(map[int64]bool{102: true}, 102)
+	view.Frame()
+	detailsTestWait(t, view, queue, "Photo #102")
+	detailsTestWait(t, view, queue, "No matching camera profile")
+	if view.HasExactText("Color calibration missing; using baseline color") {
+		t.Fatalf("unmatched photo showed uncalibrated message: %q", view.Texts())
+	}
+	if view.HasExactText("Color calibration available") {
+		t.Fatalf("unmatched photo showed calibrated message: %q", view.Texts())
+	}
+}
+
+func TestDetailsMountedSelectionLensOverrideConfirmAndClear(t *testing.T) {
+	service := detailsCalibrationAPI{
+		photos: map[int64]api.Photo{
+			41: {ID: 41, Metadata: api.PhotoMetadata{CameraModel: "Camera A"}, DevelopStatus: "ready"},
+		},
+		equipment: api.ListEquipmentResult{
+			Profiles: []api.EquipmentProfile{
+				{ID: "lens-35", Kind: "lens", Enabled: true},
+			},
+		},
+		lensCalls: make(chan api.SetLensProfileRequest, 8),
+	}
+	queue := make(chan func(), 32)
+	model := NewModel(t.Context(), service, func(f func()) { queue <- f })
+	model.state.Set(State{
+		Loaded:        true,
+		QueryRevision: 3,
+		ActiveID:      41,
+		Selection:     map[int64]bool{17: true, 41: true, 91: true},
+	})
+	view := ui.NewTester(func() { Details(model) }, 360, 950)
+	defer view.Close()
+
+	detailsTestWait(t, view, queue, "Photo #41")
+	// Wait until equipment profiles have also finished loading so the lens dropdown is populated.
+	deadline := time.After(2 * time.Second)
+	for view.HasExactText("Loading…") {
+		select {
+		case f := <-queue:
+			f()
+			view.Frame()
+		case <-deadline:
+			t.Fatalf("equipment did not finish loading: %q", view.Texts())
+		}
+	}
+	click := func(label string) {
+		t.Helper()
+		if err := view.Click(label); err != nil {
+			t.Fatalf("click %q: %v; texts=%q", label, err, view.Texts())
+		}
+		view.Frame()
+	}
+	nextLens := func() api.SetLensProfileRequest {
+		t.Helper()
+		select {
+		case req := <-service.lensCalls:
+			return req
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for SetLensProfile call")
+			return api.SetLensProfileRequest{}
+		}
+	}
+	wantIDs := []int64{17, 41, 91}
+
+	click("Choose lens profile")
+	click("lens-35")
+	click("Apply to selection")
+
+	previewSet := nextLens()
+	if !previewSet.DryRun || previewSet.ProfileID == nil || *previewSet.ProfileID != "lens-35" || !slices.Equal(previewSet.Target.PhotoIDs, wantIDs) {
+		t.Fatalf("set preview request = %+v, want dry-run lens-35 on %v", previewSet, wantIDs)
+	}
+	detailsTestWait(t, view, queue, "Set lens override for 3 photos?")
+	click("Confirm lens change")
+
+	applySet := nextLens()
+	if applySet.DryRun || applySet.ProfileID == nil || *applySet.ProfileID != "lens-35" || !slices.Equal(applySet.Target.PhotoIDs, wantIDs) {
+		t.Fatalf("set apply request = %+v, want apply lens-35 on %v", applySet, wantIDs)
+	}
+	detailsTestWait(t, view, queue, "3 applied · 0 skipped · 0 failed")
+
+	click("Clear selection overrides")
+	previewClear := nextLens()
+	if !previewClear.DryRun || previewClear.ProfileID != nil || !slices.Equal(previewClear.Target.PhotoIDs, wantIDs) {
+		t.Fatalf("clear preview request = %+v, want dry-run clear on %v", previewClear, wantIDs)
+	}
+	detailsTestWait(t, view, queue, "Clear lens override for 3 photos?")
+	click("Confirm lens change")
+
+	applyClear := nextLens()
+	if applyClear.DryRun || applyClear.ProfileID != nil || !slices.Equal(applyClear.Target.PhotoIDs, wantIDs) {
+		t.Fatalf("clear apply request = %+v, want apply clear on %v", applyClear, wantIDs)
+	}
+	detailsTestWait(t, view, queue, "3 applied · 0 skipped · 0 failed")
+}

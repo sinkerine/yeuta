@@ -3,221 +3,15 @@
 package e2e
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"fmt"
 	"image"
 	"image/draw"
-	"image/png"
-	"os/exec"
-	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
-
-type ocrWord struct {
-	Text    string
-	X, Y    int
-	W, H    int
-	LineKey string
-}
-
-type ocrResult struct {
-	Words    []ocrWord
-	Text     string
-	Duration time.Duration
-}
-
-func cropImage(src image.Image, rect image.Rectangle) image.Image {
-	b := src.Bounds()
-	r := rect.Intersect(b)
-	if r.Empty() {
-		return image.NewRGBA(image.Rect(0, 0, 1, 1))
-	}
-	dst := image.NewRGBA(image.Rect(0, 0, r.Dx(), r.Dy()))
-	draw.Draw(dst, dst.Bounds(), src, r.Min, draw.Src)
-	return dst
-}
-
-func upscaleImage(src image.Image, factor int) *image.RGBA {
-	if factor <= 1 {
-		b := src.Bounds()
-		dst := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
-		draw.Draw(dst, dst.Bounds(), src, b.Min, draw.Src)
-		return dst
-	}
-	b := src.Bounds()
-	w, h := b.Dx(), b.Dy()
-	// Convert to RGBA once for fast direct slice access.
-	rgba := image.NewRGBA(image.Rect(0, 0, w, h))
-	draw.Draw(rgba, rgba.Bounds(), src, b.Min, draw.Src)
-	dst := image.NewRGBA(image.Rect(0, 0, w*factor, h*factor))
-	for y := range h {
-		srcRow := y * rgba.Stride
-		for x := range w {
-			si := srcRow + x*4
-			r, g, bl, a := rgba.Pix[si], rgba.Pix[si+1], rgba.Pix[si+2], rgba.Pix[si+3]
-			for dy := range factor {
-				dstRow := (y*factor + dy) * dst.Stride
-				for dx := range factor {
-					di := dstRow + (x*factor+dx)*4
-					dst.Pix[di] = r
-					dst.Pix[di+1] = g
-					dst.Pix[di+2] = bl
-					dst.Pix[di+3] = a
-				}
-			}
-		}
-	}
-	return dst
-}
-
-func runOCR(img image.Image, scale int, psm, whitelist string) (ocrResult, error) {
-	start := time.Now()
-	if img == nil {
-		return ocrResult{}, fmt.Errorf("nil image for OCR")
-	}
-	scaled := upscaleImage(img, scale)
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, scaled); err != nil {
-		return ocrResult{}, fmt.Errorf("encode OCR PNG: %w", err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	args := []string{"stdin", "stdout", "--psm", psm, "-l", "eng"}
-	if whitelist != "" {
-		args = append(args, "-c", "tessedit_char_whitelist="+whitelist)
-	}
-	args = append(args, "tsv")
-	cmd := exec.CommandContext(ctx, "tesseract", args...)
-	cmd.Stdin = &buf
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		return ocrResult{}, fmt.Errorf("tesseract failed: %w (%s)", err, strings.TrimSpace(stderr.String()))
-	}
-
-	var words []ocrWord
-	var lines []string
-	var curLineKey string
-	var curLineWords []string
-	flushLine := func() {
-		if len(curLineWords) > 0 {
-			lines = append(lines, strings.Join(curLineWords, " "))
-			curLineWords = nil
-		}
-	}
-
-	sc := bufio.NewScanner(&stdout)
-	first := true
-	for sc.Scan() {
-		row := sc.Text()
-		if first {
-			first = false
-			continue
-		}
-		cols := strings.Split(row, "\t")
-		if len(cols) < 12 {
-			continue
-		}
-		text := strings.TrimSpace(cols[11])
-		if text == "" {
-			continue
-		}
-		left, _ := strconv.Atoi(cols[6])
-		top, _ := strconv.Atoi(cols[7])
-		width, _ := strconv.Atoi(cols[8])
-		height, _ := strconv.Atoi(cols[9])
-		lineKey := cols[2] + ":" + cols[3] + ":" + cols[4]
-		if lineKey != curLineKey {
-			flushLine()
-			curLineKey = lineKey
-		}
-		curLineWords = append(curLineWords, text)
-		words = append(words, ocrWord{
-			Text:    text,
-			X:       left / scale,
-			Y:       top / scale,
-			W:       max(1, width/scale),
-			H:       max(1, height/scale),
-			LineKey: lineKey,
-		})
-	}
-	flushLine()
-	return ocrResult{
-		Words:    words,
-		Text:     strings.Join(lines, "\n"),
-		Duration: time.Since(start),
-	}, nil
-}
-
-func (r ocrResult) contains(substr string) bool {
-	return strings.Contains(strings.ToLower(r.Text), strings.ToLower(substr))
-}
-
-func normalizeToken(s string) string {
-	return strings.ToLower(strings.Trim(s, ".,:;!?()[]{}\"'`<>|"))
-}
-
-// findPhrase locates a multi-word phrase on a single OCR line and returns its
-// bounding box in original image coordinates.
-func (r ocrResult) findPhrase(phrase string) (x, y, w, h int, ok bool) {
-	want := strings.Fields(strings.ToLower(phrase))
-	if len(want) == 0 {
-		return 0, 0, 0, 0, false
-	}
-	// First pass: exact normalized word sequence on the same line.
-	for i := 0; i <= len(r.Words)-len(want); i++ {
-		lineKey := r.Words[i].LineKey
-		matched := true
-		for j, wt := range want {
-			wObj := r.Words[i+j]
-			if wObj.LineKey != lineKey {
-				matched = false
-				break
-			}
-			got := normalizeToken(wObj.Text)
-			if got != normalizeToken(wt) && !strings.Contains(got, normalizeToken(wt)) {
-				matched = false
-				break
-			}
-		}
-		if matched {
-			minX, minY := r.Words[i].X, r.Words[i].Y
-			maxX, maxY := minX+r.Words[i].W, minY+r.Words[i].H
-			for j := 1; j < len(want); j++ {
-				wObj := r.Words[i+j]
-				minX = min(minX, wObj.X)
-				minY = min(minY, wObj.Y)
-				maxX = max(maxX, wObj.X+wObj.W)
-				maxY = max(maxY, wObj.Y+wObj.H)
-			}
-			return minX, minY, maxX - minX, maxY - minY, true
-		}
-	}
-	return 0, 0, 0, 0, false
-}
-
-// parseCellSummary extracts the rating digit (0..5) and optional flag
-// ("pick"/"reject") from the OCR output of a grid cell's summary strip.
-func parseCellSummary(raw string) (rating int, flag string, ok bool) {
-	lower := strings.ToLower(raw)
-	if strings.Contains(lower, "pick") {
-		flag = "pick"
-	} else if strings.Contains(lower, "reject") {
-		flag = "reject"
-	}
-	for _, tok := range strings.Fields(lower) {
-		for _, ch := range tok {
-			if ch >= '0' && ch <= '5' {
-				return int(ch - '0'), flag, true
-			}
-		}
-	}
-	return -1, flag, false
-}
 
 type uiClient interface {
 	clientName() string
@@ -225,14 +19,6 @@ type uiClient interface {
 	clickAt(x, y int) error
 	pressKey(key string) error
 	typeText(text string) error
-}
-
-func ocrClientScreen(c uiClient) (ocrResult, error) {
-	img, err := c.capturePNG()
-	if err != nil {
-		return ocrResult{}, fmt.Errorf("%s capturePNG: %w", c.clientName(), err)
-	}
-	return runOCR(img, 2, "11", "")
 }
 
 func ocrClientRect(c uiClient, rect image.Rectangle, psm, whitelist string) (ocrResult, error) {
@@ -243,19 +29,25 @@ func ocrClientRect(c uiClient, rect image.Rectangle, psm, whitelist string) (ocr
 	return runOCR(cropImage(img, rect), 3, psm, whitelist)
 }
 
-func clickClientLabel(s *e2eStack, c uiClient, step, label string) {
+// clickClientLabel locates label as an exact phrase inside the specified
+// bounded UI region, confirms the label is visible before clicking, and clicks
+// its center in full-window coordinates.
+func clickClientLabel(s *e2eStack, c uiClient, region uiRegion, step, label string) {
 	s.t.Helper()
 	var cx, cy int
 	var lastText string
 	s.waitUntil(step+": locate "+label+" on "+c.clientName(), 15*time.Second, func() (bool, error) {
-		res, err := ocrClientScreen(c)
+		img, err := c.capturePNG()
+		if err != nil {
+			return false, fmt.Errorf("%s capturePNG: %w", c.clientName(), err)
+		}
+		x, y, w, h, res, ok, err := locatePhraseInRegion(img, region, label)
 		if err != nil {
 			return false, err
 		}
 		lastText = res.Text
-		x, y, w, h, ok := res.findPhrase(label)
 		if !ok {
-			return false, fmt.Errorf("label %q not found on %s (OCR=%q)", label, c.clientName(), compactText(lastText))
+			return false, fmt.Errorf("label %q not found in %s on %s (OCR=%q)", label, region, c.clientName(), compactText(lastText))
 		}
 		cx, cy = x+w/2, y+h/2
 		return true, nil
@@ -265,19 +57,25 @@ func clickClientLabel(s *e2eStack, c uiClient, step, label string) {
 	}
 }
 
-func waitForClientText(s *e2eStack, c uiClient, step string, timeout time.Duration, substr string) ocrResult {
+// waitForClientText waits until phrase appears as an exact token sequence
+// inside the specified bounded UI region.
+func waitForClientText(s *e2eStack, c uiClient, region uiRegion, step string, timeout time.Duration, phrase string) ocrResult {
 	s.t.Helper()
 	var got ocrResult
-	s.waitUntil(step+": "+c.clientName()+" shows "+substr, timeout, func() (bool, error) {
-		res, err := ocrClientScreen(c)
+	s.waitUntil(step+": "+c.clientName()+" shows "+phrase, timeout, func() (bool, error) {
+		img, err := c.capturePNG()
+		if err != nil {
+			return false, fmt.Errorf("%s capturePNG: %w", c.clientName(), err)
+		}
+		res, ok, err := matchTextInRegion(img, region, phrase)
 		if err != nil {
 			return false, err
 		}
 		got = res
-		if res.contains(substr) {
+		if ok {
 			return true, nil
 		}
-		return false, fmt.Errorf("%s OCR did not contain %q (saw %q)", c.clientName(), substr, compactText(res.Text))
+		return false, fmt.Errorf("%s %s OCR did not contain exact phrase %q (saw %q)", c.clientName(), region, phrase, compactText(res.Text))
 	})
 	return got
 }
@@ -288,24 +86,28 @@ type gridCellGeometry struct {
 	SummaryRect image.Rectangle
 }
 
-// locateGridCell finds the grid toolbar via OCR ("Select all" and "Photos") and
-// computes the exact click point and summary-strip crop rectangle for cell col (0..2).
+// locateGridCell finds the grid toolbar via bounded OCR ("Select all" and
+// "Photos") and computes the exact click point and summary-strip crop
+// rectangle for cell col (0..2).
 func locateGridCell(s *e2eStack, c uiClient, step string, col int) gridCellGeometry {
 	s.t.Helper()
 	var geom gridCellGeometry
 	s.waitUntil(step+": locate grid cell on "+c.clientName(), 15*time.Second, func() (bool, error) {
-		res, err := ocrClientScreen(c)
+		img, err := c.capturePNG()
+		if err != nil {
+			return false, fmt.Errorf("%s capturePNG: %w", c.clientName(), err)
+		}
+		sx, sy, _, _, res, ok, err := locatePhraseInRegion(img, regionGridToolbar, "Select all")
 		if err != nil {
 			return false, err
 		}
-		sx, sy, _, _, ok := res.findPhrase("Select all")
 		if !ok {
-			return false, fmt.Errorf("grid toolbar 'Select all' not found on %s (OCR=%q)", c.clientName(), compactText(res.Text))
+			return false, fmt.Errorf("grid toolbar 'Select all' not found in %s on %s (OCR=%q)", regionGridToolbar, c.clientName(), compactText(res.Text))
 		}
 		// Find "Photos" heading on the same toolbar band (left of "Select all").
 		gridLeft := 197
 		for _, w := range res.Words {
-			if normalizeToken(w.Text) == "photos" && w.X < sx && w.X >= 150 && absInt(w.Y-sy) <= 20 {
+			if normalizeToken(w.Text) == "photos" && w.X < sx && w.X >= 150 && absInt(w.Y-sy) <= 24 {
 				gridLeft = w.X
 				break
 			}
@@ -355,19 +157,171 @@ func waitForCell(s *e2eStack, c uiClient, step string, geom gridCellGeometry, ti
 	return raw, ocrDur
 }
 
+type captureAttempt struct {
+	CaptureStart time.Time
+	CaptureEnd   time.Time
+	OCRDur       time.Duration
+	Rating       int
+	Flag         string
+	Raw          string
+	Matched      bool
+	Err          error
+}
+
+const syncCaptureInterval = 30 * time.Millisecond
+
+type syncPollResult struct {
+	Client                 string
+	CaptureInterval        time.Duration
+	InputSent              time.Time
+	InputAck               time.Time
+	FirstMatchCaptureStart time.Time
+	FirstMatchCaptureEnd   time.Time
+	FirstMatchOCRDur       time.Duration
+	Attempts               []captureAttempt
+	Matched                bool
+	LastErr                error
+}
+
+func (r syncPollResult) deliveryToCaptureStart() time.Duration {
+	if !r.Matched {
+		return 0
+	}
+	return r.FirstMatchCaptureStart.Sub(r.InputSent)
+}
+
+func (r syncPollResult) driverDuration() time.Duration {
+	return r.InputAck.Sub(r.InputSent)
+}
+
+func (r syncPollResult) summary() string {
+	var totalCap, totalOCR time.Duration
+	for _, a := range r.Attempts {
+		totalCap += a.CaptureEnd.Sub(a.CaptureStart)
+		totalOCR += a.OCRDur
+	}
+	matchCap := r.FirstMatchCaptureEnd.Sub(r.FirstMatchCaptureStart)
+	return fmt.Sprintf("capture_interval=%s driver=%s delivery_to_capture=%s match_capture=%s match_ocr=%s total_capture=%s total_ocr=%s attempts=%d",
+		r.CaptureInterval.Round(time.Millisecond),
+		r.driverDuration().Round(time.Millisecond),
+		r.deliveryToCaptureStart().Round(time.Millisecond),
+		matchCap.Round(time.Millisecond),
+		r.FirstMatchOCRDur.Round(time.Millisecond),
+		totalCap.Round(time.Millisecond),
+		totalOCR.Round(time.Millisecond),
+		len(r.Attempts),
+	)
+}
+
+// pollCellForSync polls a receiving client independently on a single monotonic
+// timeline from inputSent, recording every screen capture start/end and every
+// OCR duration separately. Captures run at a fixed short interval without
+// blocking on prior OCR calls so host OCR latency never inflates the
+// delivery-to-capture measurement.
+func pollCellForSync(ctx context.Context, c uiClient, geom gridCellGeometry, timeout time.Duration, wantRating int, wantFlag string, inputSent time.Time) syncPollResult {
+	out := syncPollResult{
+		Client:          c.clientName(),
+		CaptureInterval: syncCaptureInterval,
+		InputSent:       inputSent,
+	}
+	pollCtx, pollCancel := context.WithTimeout(ctx, timeout)
+	defer pollCancel()
+
+	type capturedFrame struct {
+		capStart time.Time
+		capEnd   time.Time
+		crop     *image.RGBA
+	}
+	frames := make(chan capturedFrame, 32)
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for fr := range frames {
+			res, ocrErr := runOCR(fr.crop, 3, "11", "012345abcdefghijklmnopqrstuvwxyz* ")
+			attempt := captureAttempt{
+				CaptureStart: fr.capStart,
+				CaptureEnd:   fr.capEnd,
+				OCRDur:       res.Duration,
+				Raw:          strings.TrimSpace(res.Text),
+				Err:          ocrErr,
+			}
+			if ocrErr == nil {
+				r, f, ok := parseCellSummary(res.Text)
+				attempt.Rating = r
+				attempt.Flag = f
+				if !ok {
+					attempt.Err = fmt.Errorf("could not parse rating from %s cell OCR %q", c.clientName(), attempt.Raw)
+				} else if r == wantRating && (wantFlag == "" || f == wantFlag) {
+					attempt.Matched = true
+				} else {
+					attempt.Err = fmt.Errorf("%s cell rating=%d flag=%q (raw=%q), want %d/%q", c.clientName(), r, f, attempt.Raw, wantRating, wantFlag)
+				}
+			}
+			mu.Lock()
+			out.Attempts = append(out.Attempts, attempt)
+			if attempt.Matched && !out.Matched {
+				out.FirstMatchCaptureStart = fr.capStart
+				out.FirstMatchCaptureEnd = fr.capEnd
+				out.FirstMatchOCRDur = res.Duration
+				out.Matched = true
+				mu.Unlock()
+				pollCancel()
+				return
+			}
+			out.LastErr = attempt.Err
+			mu.Unlock()
+		}
+	}()
+
+	var lastPix []byte
+	ticker := time.NewTicker(syncCaptureInterval)
+	defer ticker.Stop()
+captureLoop:
+	for pollCtx.Err() == nil {
+		capStart := time.Now()
+		img, err := c.capturePNG()
+		capEnd := time.Now()
+		if err != nil {
+			mu.Lock()
+			out.Attempts = append(out.Attempts, captureAttempt{
+				CaptureStart: capStart,
+				CaptureEnd:   capEnd,
+				Err:          err,
+			})
+			out.LastErr = err
+			mu.Unlock()
+		} else {
+			cropped := cropImage(img, geom.SummaryRect)
+			b := cropped.Bounds()
+			rgba := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+			draw.Draw(rgba, rgba.Bounds(), cropped, b.Min, draw.Src)
+			if lastPix == nil || !bytes.Equal(rgba.Pix, lastPix) {
+				lastPix = append(lastPix[:0], rgba.Pix...)
+				select {
+				case frames <- capturedFrame{capStart: capStart, capEnd: capEnd, crop: rgba}:
+				case <-pollCtx.Done():
+					break captureLoop
+				}
+			}
+		}
+		select {
+		case <-pollCtx.Done():
+			break captureLoop
+		case <-ticker.C:
+		}
+	}
+	close(frames)
+	wg.Wait()
+	return out
+}
+
 func absInt(v int) int {
 	if v < 0 {
 		return -v
 	}
 	return v
-}
-
-func compactText(s string) string {
-	s = strings.Join(strings.Fields(s), " ")
-	if len(s) > 220 {
-		return s[:220] + "..."
-	}
-	return s
 }
 
 func maxSlice(vals []int64) int64 {

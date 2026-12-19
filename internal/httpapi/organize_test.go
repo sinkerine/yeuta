@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -539,5 +540,69 @@ func TestOrganizeConcurrentReplayContinuationAndOverlap(t *testing.T) {
 		if p.Rating != rating || p.Revision != 2 {
 			t.Fatal(p)
 		}
+	}
+}
+
+func TestClientRetryAfterCommittedLostReply(t *testing.T) {
+	f := newLibraryHTTPFixture(t)
+	_, err := f.pool.Exec(t.Context(), `INSERT INTO photos(quick_key) VALUES(decode(repeat('00',32),'hex'));
+  INSERT INTO photo_files(photo_id,root_id,rel_path,file_name,size,mtime)
+  SELECT p.id,r.id,'retry.arw','retry.arw',1,now() FROM photos p CROSS JOIN library_roots r WHERE r.name='photos'`)
+	mustHTTP(t, err)
+	var handler *Server
+	var attempts atomic.Int32
+	var committedCode atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/photos/update" {
+			if attempts.Add(1) == 1 {
+				// Commit the write against the real server and database, then drop only the first reply.
+				rec := httptest.NewRecorder()
+				handler.ServeHTTP(rec, r)
+				committedCode.Store(int32(rec.Code))
+				panic(http.ErrAbortHandler)
+			}
+		}
+		handler.ServeHTTP(w, r)
+	}))
+	defer ts.Close()
+	handler = NewServer("", []string{ts.Listener.Addr().String()}, nil, func(m *http.ServeMux) {
+		RegisterLibrary(m, f.app)
+		RegisterOrganize(m, f.app)
+	})
+
+	c, err := client.New(ts.URL, "Retry test", "desktop", nil)
+	mustHTTP(t, err)
+	before, err := c.GetPhoto(t.Context(), api.GetPhotoRequest{PhotoID: 1})
+	mustHTTP(t, err)
+	res, err := c.UpdatePhotos(t.Context(), api.UpdatePhotosRequest{
+		TargetWriteRequest: api.TargetWriteRequest{Target: api.Target{PhotoIDs: []int64{1}}},
+		Rating:             new(4),
+		Flag:               new(api.FlagPick),
+		ColorLabel:         new(api.ColorGreen),
+	}, 0)
+	mustHTTP(t, err)
+	if attempts.Load() != 2 {
+		t.Fatalf("attempts = %d, want 2", attempts.Load())
+	}
+	if committedCode.Load() != http.StatusOK {
+		t.Fatalf("first committed status = %d, want 200", committedCode.Load())
+	}
+	if res.Batch == nil || res.Batch.Applied != 1 || res.Batch.Skipped != 0 || res.Batch.Failed != 0 || res.Batch.OperationID <= 0 {
+		t.Fatalf("batch result = %+v", res.Batch)
+	}
+	photo, err := c.GetPhoto(t.Context(), api.GetPhotoRequest{PhotoID: 1})
+	mustHTTP(t, err)
+	if photo.Rating != 4 || photo.Flag != api.FlagPick || photo.ColorLabel != api.ColorGreen || photo.Revision != before.Revision+1 {
+		t.Fatalf("photo = %+v (before revision %d), want rating=4 flag=pick color_label=green revision=%d", photo, before.Revision, before.Revision+1)
+	}
+	ops, err := c.ListOperations(t.Context(), 0, 20)
+	mustHTTP(t, err)
+	if len(ops.Operations) != 1 || ops.Operations[0].ID != res.Batch.OperationID {
+		t.Fatalf("operations = %+v, want single operation %d", ops.Operations, res.Batch.OperationID)
+	}
+	var opCount int
+	mustHTTP(t, f.pool.QueryRow(t.Context(), `SELECT count(*) FROM operations`).Scan(&opCount))
+	if opCount != 1 {
+		t.Fatalf("database operation count = %d, want 1", opCount)
 	}
 }

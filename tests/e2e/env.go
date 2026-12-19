@@ -28,30 +28,30 @@ import (
 )
 
 type e2eConfig struct {
-	smallScale    bool
-	onlyStep      string
-	ingestCount   int
-	batchCount    int
-	dropFileCount int
-	dropFileBytes int64
-	wasmLimitMiB  int64
-	heapLimitMiB  int64
-	growthCapMiB  int64
+	smallScale     bool
+	onlyStep       string
+	continueOnFail bool
+	ingestCount    int
+	batchCount     int
+	dropFileCount  int
+	dropFileBytes  int64
+	wasmLimitMiB   int64
+	heapLimitMiB   int64
+	growthCapMiB   int64
 }
 
 func loadE2EConfig(t *testing.T) e2eConfig {
 	t.Helper()
 	small := os.Getenv("YEUTA_E2E_SMALL_SCALE") == "1"
 	onlyStep := strings.TrimSpace(os.Getenv("YEUTA_E2E_STEP"))
-	if !small && onlyStep != "" {
-		t.Fatal("YEUTA_E2E_STEP requires YEUTA_E2E_SMALL_SCALE=1 and can never count as the full journey")
-	}
+	continueOnFail := os.Getenv("YEUTA_E2E_CONTINUE_ON_FAIL") == "1"
 	cfg := e2eConfig{
-		smallScale:    small,
-		onlyStep:      onlyStep,
-		ingestCount:   1000,
-		batchCount:    500,
-		dropFileCount: 5,
+		smallScale:     small,
+		onlyStep:       onlyStep,
+		continueOnFail: continueOnFail,
+		ingestCount:    1000,
+		batchCount:     500,
+		dropFileCount:  5,
 		// 5 * 1.05 GiB = 5.25 GiB (>= 5 GB) in realistic large RAW-sized files.
 		dropFileBytes: 1_050_000_000,
 		// Justified tight bounds: streaming File upload never buffers the file in
@@ -69,7 +69,15 @@ func loadE2EConfig(t *testing.T) e2eConfig {
 		// 4 * 50 MiB = 200 MiB small-scale streaming proof.
 		cfg.dropFileBytes = 50 << 20
 	}
+	if cfg.isDiagnostic() {
+		t.Logf("[E2E DIAGNOSTIC MODE] small_scale=%v only_step=%q continue_on_fail=%v — THIS RUN CANNOT COUNT AS THE FULL JOURNEY",
+			cfg.smallScale, cfg.onlyStep, cfg.continueOnFail)
+	}
 	return cfg
+}
+
+func (c e2eConfig) isDiagnostic() bool {
+	return c.smallScale || c.onlyStep != "" || c.continueOnFail
 }
 
 func (c e2eConfig) runStep(name string) bool {
@@ -77,6 +85,7 @@ func (c e2eConfig) runStep(name string) bool {
 }
 
 type e2eStack struct {
+	rootT       *testing.T
 	t           *testing.T
 	ctx         context.Context
 	cancel      context.CancelFunc
@@ -84,6 +93,7 @@ type e2eStack struct {
 	run         string
 	root        *os.Root
 	artifactDir string
+	resources   *resourceMonitor
 
 	serverBin  string
 	desktopBin string
@@ -151,6 +161,7 @@ func startE2EStack(t *testing.T, cfg e2eConfig) *e2eStack {
 	_ = probe.Close()
 
 	s := &e2eStack{
+		rootT:         t,
 		t:             t,
 		ctx:           ctx,
 		cancel:        cancel,
@@ -158,6 +169,7 @@ func startE2EStack(t *testing.T, cfg e2eConfig) *e2eStack {
 		run:           run,
 		root:          root,
 		artifactDir:   artifactDir,
+		resources:     startResourceMonitor(run),
 		serverBin:     serverBin,
 		desktopBin:    desktopBin,
 		dsn:           dsn,
@@ -171,6 +183,13 @@ func startE2EStack(t *testing.T, cfg e2eConfig) *e2eStack {
 		configPath:    filepath.Join(run, "server.toml"),
 		serverLogPath: filepath.Join(run, "yeutad.log"),
 	}
+	t.Cleanup(func() {
+		s.resources.stopAndReport(t)
+		if cfg.isDiagnostic() {
+			t.Logf("[E2E DIAGNOSTIC MODE] small_scale=%v only_step=%q continue_on_fail=%v — THIS RUN CANNOT COUNT AS THE FULL JOURNEY",
+				cfg.smallScale, cfg.onlyStep, cfg.continueOnFail)
+		}
+	})
 	_ = mkdir(filepath.Join("equipment", "cameras"))
 	_ = mkdir(filepath.Join("equipment", "lenses"))
 	_ = mkdir("drop-staging")
@@ -409,6 +428,140 @@ func (s *e2eStack) rawHTTP(method, path string, headers map[string]string, body 
 	defer func() { _ = resp.Body.Close() }()
 	data, err := io.ReadAll(resp.Body)
 	return resp.StatusCode, data, err
+}
+
+func (s *e2eStack) runScenario(name string, fn func()) {
+	if !s.cfg.runStep(name) {
+		return
+	}
+	ok := s.rootT.Run(name, func(subT *testing.T) {
+		prev := s.t
+		s.t = subT
+		defer func() { s.t = prev }()
+		fn()
+	})
+	if !ok && !s.cfg.continueOnFail {
+		s.rootT.FailNow()
+	}
+}
+
+func (s *e2eStack) assertExactIDSet(step string, wantIDs, gotIDs []int64) {
+	s.t.Helper()
+	want := slices.Clone(wantIDs)
+	got := slices.Clone(gotIDs)
+	slices.Sort(want)
+	slices.Sort(got)
+	if slices.Equal(want, got) {
+		return
+	}
+	wantSet := make(map[int64]bool, len(want))
+	for _, id := range want {
+		wantSet[id] = true
+	}
+	gotSet := make(map[int64]bool, len(got))
+	for _, id := range got {
+		gotSet[id] = true
+	}
+	var missing, extra []int64
+	for _, id := range want {
+		if !gotSet[id] {
+			missing = append(missing, id)
+		}
+	}
+	for _, id := range got {
+		if !wantSet[id] {
+			extra = append(extra, id)
+		}
+	}
+	s.failStep(step,
+		fmt.Sprintf("exact photo ID set (count=%d)", len(want)),
+		fmt.Sprintf("got count=%d missing=%v extra=%v", len(got), missing[:min(10, len(missing))], extra[:min(10, len(extra))]))
+}
+
+func (s *e2eStack) fetchAllSummaries(step string, ids []int64) map[int64]api.PhotoSummary {
+	s.t.Helper()
+	out := make(map[int64]api.PhotoSummary, len(ids))
+	for chunk := range slices.Chunk(ids, api.MaxPhotoSummaries) {
+		res, err := s.apiClient.GetPhotoSummaries(s.ctx, api.GetPhotoSummariesRequest{PhotoIDs: chunk})
+		if err != nil {
+			s.failStep(step, "fetch photo summaries", err.Error())
+		}
+		for _, p := range res.Photos {
+			out[p.PhotoID] = p
+		}
+	}
+	gotIDs := make([]int64, 0, len(out))
+	for id := range out {
+		gotIDs = append(gotIDs, id)
+	}
+	s.assertExactIDSet(step+"_summary_ids", ids, gotIDs)
+	return out
+}
+
+// assertLibraryPaths verifies that the set of files on disk under photos/
+// matches expectedChecksums' keys exactly (no missing files, no unexpected
+// files, not even a visible extra .arw).
+func (s *e2eStack) assertLibraryPaths(step string, expectedChecksums map[string]string) {
+	s.t.Helper()
+	actual := make(map[string]bool)
+	err := filepath.WalkDir(s.photosDir, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel, err := filepath.Rel(s.run, path)
+		if err != nil {
+			return err
+		}
+		actual[rel] = true
+		return nil
+	})
+	if err != nil {
+		s.failStep(step, "walk photos/ directory", err.Error())
+	}
+	var missing, unexpected []string
+	for _, rel := range sortedKeys(expectedChecksums) {
+		if !actual[rel] {
+			missing = append(missing, rel)
+		}
+	}
+	for _, rel := range sortedKeys(actual) {
+		if _, ok := expectedChecksums[rel]; !ok {
+			unexpected = append(unexpected, rel)
+		}
+	}
+	if len(missing) > 0 || len(unexpected) > 0 {
+		s.failStep(step, "exact file inventory under photos/", fmt.Sprintf("missing=%v unexpected=%v", missing, unexpected))
+	}
+}
+
+// assertLibraryInventory reconciles every file under photos/ against
+// expectedChecksums: every expected file must exist with matching SHA-256, and
+// zero unexpected files (not even a visible extra .arw) may exist.
+func (s *e2eStack) assertLibraryInventory(step string, expectedChecksums map[string]string) {
+	s.t.Helper()
+	actual, err := s.checksumTree("photos")
+	if err != nil {
+		s.failStep(step, "walk photos/ directory", err.Error())
+	}
+	for _, rel := range sortedKeys(expectedChecksums) {
+		want := expectedChecksums[rel]
+		got, ok := actual[rel]
+		if !ok {
+			s.failStep(step, fmt.Sprintf("%s present with sha256=%s", rel, want), "file missing under photos/")
+		}
+		if got != want {
+			s.failStep(step, fmt.Sprintf("%s sha256=%s", rel, want), fmt.Sprintf("got %s", got))
+		}
+	}
+	var unexpected []string
+	for _, rel := range sortedKeys(actual) {
+		if _, ok := expectedChecksums[rel]; !ok {
+			unexpected = append(unexpected, rel)
+		}
+	}
+	if len(unexpected) > 0 {
+		s.failStep(step, "zero unexpected files under photos/", fmt.Sprintf("unexpected files: %v", unexpected))
+	}
 }
 
 func sortedKeys[V any](m map[string]V) []string {

@@ -260,3 +260,89 @@ func TestSelectionShiftUpAndDownUseGridColumns(t *testing.T) {
 	tester.Key(ui.Shift, ui.KeyUp)
 	selectionTestExpect(t, model, 14, 14)
 }
+
+func TestSelectionBoxRefetchSameOrderAndChangedOrder(t *testing.T) {
+	t.Run("same-ids-new-slice", func(t *testing.T) {
+		model, tester := selectionTestGrid(t, 20)
+		first := selectionTestPoint(t, tester, 11)
+		second := selectionTestPoint(t, tester, 14)
+		third := selectionTestPoint(t, tester, 17)
+		tester.ClickAt(selectionTestPoint(t, tester, 20))
+		selectionTestExpect(t, model, 20, 20)
+
+		tester.PressButton(ui.Point{X: 2, Y: first.Y}, 0, 1)
+		tester.MoveTo(second)
+		selectionTestExpect(t, model, 14, 11, 14)
+
+		// Refetch delivers the exact same IDs in a newly allocated slice with
+		// incremented Invalidation/QueryRevision before pointer release.
+		s := model.Snapshot()
+		s.OrderedIDs = slices.Clone(s.OrderedIDs)
+		s.Invalidation++
+		s.QueryRevision++
+		model.state.Set(s)
+		tester.Frame()
+
+		tester.MoveTo(third)
+		tester.ReleaseButton(third, 0)
+		selectionTestExpect(t, model, 17, 11, 14, 17)
+	})
+
+	t.Run("changed-order-cancels-box", func(t *testing.T) {
+		model, tester := selectionTestGrid(t, 20)
+		first := selectionTestPoint(t, tester, 11)
+		second := selectionTestPoint(t, tester, 14)
+		third := selectionTestPoint(t, tester, 17)
+		tester.ClickAt(selectionTestPoint(t, tester, 20))
+		selectionTestExpect(t, model, 20, 20)
+
+		tester.PressButton(ui.Point{X: 2, Y: first.Y}, 0, 1)
+		tester.MoveTo(second)
+		selectionTestExpect(t, model, 14, 11, 14)
+
+		// Refetch delivers the same IDs in a different order before release.
+		s := model.Snapshot()
+		reordered := slices.Clone(s.OrderedIDs)
+		reordered[0], reordered[1] = reordered[1], reordered[0]
+		s.OrderedIDs = reordered
+		s.Invalidation++
+		s.QueryRevision++
+		model.state.Set(s)
+		tester.Frame()
+
+		tester.MoveTo(third)
+		tester.ReleaseButton(third, 0)
+		selectionTestExpect(t, model, 20, 20)
+	})
+}
+
+func TestSelectionShiftClickAcrossUnmountedRows(t *testing.T) {
+	model, tester := selectionTestGrid(t, 1000)
+	tester.ClickAt(selectionTestPoint(t, tester, 14))
+	selectionTestExpect(t, model, 14, 14)
+
+	// Scroll down until row 0 (Photo 14) is unmounted and a far-away row is visible inside the viewport.
+	targetID := model.Snapshot().OrderedIDs[150]
+	for range 400 {
+		if r, mounted := tester.Find(fmt.Sprintf("Photo %d", targetID)); mounted && r.Y >= 40 && r.Y+r.H <= 440 {
+			break
+		}
+		tester.Scroll(ui.Point{X: 200, Y: 200}, 0, 80)
+	}
+	if _, anchorMounted := tester.Find("Photo 14"); anchorMounted {
+		t.Fatal("anchor row is still mounted; test must span unmounted rows")
+	}
+	targetPt := selectionTestPoint(t, tester, targetID)
+	tester.HoldModifiers(ui.Shift)
+	tester.ClickAt(targetPt)
+	tester.HoldModifiers(0)
+
+	s := model.Snapshot()
+	want := make(map[int64]bool, 150)
+	for _, id := range s.OrderedIDs[1:151] {
+		want[id] = true
+	}
+	if s.ActiveID != targetID || !maps.Equal(s.Selection, want) {
+		t.Fatalf("active=%d (want %d), len(selection)=%d (want %d)", s.ActiveID, targetID, len(s.Selection), len(want))
+	}
+}

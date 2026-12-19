@@ -144,9 +144,9 @@ func (s *e2eStack) startDesktop() *desktopClient {
 		s.t.Fatalf("start desktop client: %v", err)
 	}
 
-	d := &desktopClient{t: s.t, xvfb: s.xvfb, cmd: cmd, logFile: logFile}
+	d := &desktopClient{t: s.rootT, xvfb: s.xvfb, cmd: cmd, logFile: logFile}
 	s.desktop = d
-	s.t.Cleanup(d.stop)
+	s.rootT.Cleanup(d.stop)
 
 	s.waitUntil("desktop window visible", 30*time.Second, func() (bool, error) {
 		out, err := d.xdotool("search", "--onlyvisible", "--name", "^Yeuta$")

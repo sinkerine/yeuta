@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -176,5 +178,126 @@ func TestUploadKeepsServerRefusalSeparateFromInterruptedConnection(t *testing.T)
 		if got := uploadFailure(t.Context(), tc.err); got != tc.want {
 			t.Fatalf("got %q want %q", got, tc.want)
 		}
+	}
+	canceled, stop := context.WithCancel(t.Context())
+	stop()
+	if got := uploadFailure(canceled, context.Canceled); got != "canceled" {
+		t.Fatalf("canceled uploadFailure = %q, want %q", got, "canceled")
+	}
+}
+
+type uploadMountedAPI struct {
+	API
+	added map[int64][]int64
+}
+
+func (a *uploadMountedAPI) CreateUpload(_ context.Context, r api.CreateUploadRequest) (api.CreateUploadResult, error) {
+	return api.CreateUploadResult{UploadURL: "/ticket/" + r.FileName}, nil
+}
+
+func (a *uploadMountedAPI) ListCollections(context.Context) (api.ListCollectionsResult, error) {
+	return api.ListCollectionsResult{Collections: []api.Collection{{ID: 22, Name: "Favorites", Kind: api.CollectionKindManual, Revision: 5}}}, nil
+}
+
+func (a *uploadMountedAPI) UpdateCollection(_ context.Context, req api.UpdateCollectionRequest, _ int) (client.ActionResult, error) {
+	items := make([]api.BatchItem, 0, len(req.Target.PhotoIDs))
+	if req.CollectionID != nil && req.Target != nil {
+		a.added[*req.CollectionID] = append(a.added[*req.CollectionID], req.Target.PhotoIDs...)
+		for _, id := range req.Target.PhotoIDs {
+			items = append(items, api.BatchItem{PhotoID: id, Status: "applied"})
+		}
+	}
+	return client.ActionResult{Batch: &api.BatchResult{Applied: len(items), Items: items}}, nil
+}
+
+func TestUploadMountedDuplicateDropAddsToManualCollection(t *testing.T) {
+	service := &uploadMountedAPI{added: make(map[int64][]int64)}
+	queue := make(chan func(), 32)
+	model := NewModel(t.Context(), service, func(fn func()) { queue <- fn })
+	drops := new(FileDrops)
+	view := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			target := ui.Box().Style(style.Width(200), style.Height(80))
+			drops.Register(target, UploadTarget{CollectionID: 22, CollectionName: "Favorites"})
+			Upload(model, drops)
+		})
+	}, 600, 300)
+	defer view.Close()
+
+	duplicate := true
+	if !drops.Deliver(ui.Point{X: 50, Y: 40}, []DroppedFile{{
+		Name: "copy.arw",
+		Size: 1024,
+		Put: func(_ context.Context, url string) (api.UploadResult, error) {
+			if url != "/ticket/copy.arw" {
+				t.Errorf("unexpected ticket url %q", url)
+			}
+			return api.UploadResult{PhotoID: 48, Duplicate: &duplicate}, nil
+		},
+	}}) {
+		t.Fatal("mounted collection target refused drop")
+	}
+	detailsTestWait(t, view, queue, "Upload finished · 1 files · collection Favorites")
+	if !view.HasExactText("copy.arw: duplicate; added to collection") {
+		t.Fatalf("missing duplicate collection feedback: %q", view.Texts())
+	}
+	if !slices.Equal(service.added[22], []int64{48}) {
+		t.Fatalf("collection 22 members = %v, want [48]", service.added[22])
+	}
+}
+
+func TestUploadMountedCancelShowsExactCancelFeedback(t *testing.T) {
+	service := &uploadMountedAPI{added: make(map[int64][]int64)}
+	queue := make(chan func(), 32)
+	model := NewModel(t.Context(), service, func(fn func()) { queue <- fn })
+	drops := new(FileDrops)
+	view := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			target := ui.Box().Style(style.Width(200), style.Height(80))
+			drops.Register(target, UploadTarget{})
+			Upload(model, drops)
+		})
+	}, 600, 300)
+	defer view.Close()
+
+	started := make(chan struct{})
+	if !drops.Deliver(ui.Point{X: 50, Y: 40}, []DroppedFile{
+		{
+			Name: "slow.arw",
+			Size: 4096,
+			Put: func(ctx context.Context, _ string) (api.UploadResult, error) {
+				close(started)
+				<-ctx.Done()
+				return api.UploadResult{}, ctx.Err()
+			},
+		},
+		{
+			Name: "next.arw",
+			Size: 4096,
+			Put: func(context.Context, string) (api.UploadResult, error) {
+				t.Error("canceled batch started second file")
+				return api.UploadResult{}, nil
+			},
+		},
+	}) {
+		t.Fatal("mounted library target refused drop")
+	}
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("upload did not start")
+	}
+	view.Frame()
+	detailsTestWait(t, view, queue, "Uploading to library · 1/2 · slow.arw (4096 bytes)")
+	if err := view.Click("Cancel uploads"); err != nil {
+		t.Fatalf("click Cancel uploads: %v; texts=%q", err, view.Texts())
+	}
+	view.Frame()
+	detailsTestWait(t, view, queue, "Upload finished · 2 files · library")
+	if !view.HasExactText("slow.arw: canceled") || !view.HasExactText("next.arw: canceled") {
+		t.Fatalf("missing exact canceled rows: %q", view.Texts())
+	}
+	if view.HasText("transfer failed") {
+		t.Fatalf("canceled upload reported as transfer failed: %q", view.Texts())
 	}
 }
