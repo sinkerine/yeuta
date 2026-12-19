@@ -136,7 +136,7 @@ func organizeFixture(t *testing.T) libraryHTTPFixture {
 	return f
 }
 
-func TestOrganizeFullFilterAndSort(t *testing.T) {
+func TestOrganizeFullFilter(t *testing.T) {
 	f := organizeFixture(t)
 	// Every distractor violates exactly one filter clause. ID 4 violates only
 	// rating, making it the extra row in the rating facet's counts.
@@ -152,9 +152,7 @@ func TestOrganizeFullFilterAndSort(t *testing.T) {
  INSERT INTO tags(id,name) VALUES(1,'trip'); INSERT INTO photo_tags SELECT id,1 FROM photos WHERE id<>16;
  INSERT INTO photo_files(photo_id,root_id,rel_path,file_name,size,mtime,available)
  SELECT p.id,r.id,(CASE WHEN p.id=2 THEN 'other/' ELSE 'trip/' END)||p.id||'.arw',
- CASE WHEN p.id=3 THEN 'other.arw' ELSE 'frame.arw' END,1,now(),p.id<>17 FROM photos p CROSS JOIN library_roots r WHERE r.name='photos';
- INSERT INTO collections(id,name,kind,next_position) VALUES (1,'Sort','manual',3);
- INSERT INTO collection_photos VALUES(1,1,2),(1,2,0),(1,3,0);`)
+ CASE WHEN p.id=3 THEN 'other.arw' ELSE 'frame.arw' END,1,now(),p.id<>17 FROM photos p CROSS JOIN library_roots r WHERE r.name='photos';`)
 	mustHTTP(t, err)
 	filter := `{"version":1,"source":{"folder":{"root":"photos","path":"trip"}},"text":{"query":"frame","in":["file_name"]},"rating":{"op":"eq","value":3},"flag":["pick"],"color_label":["red"],"edited":true,"captured":{"from":"2026-01-02","to":"2026-01-02"},"camera":["camera"],"lens":["lens"],"iso":{"min":100,"max":400},"aperture":{"max":8},"shutter_seconds":{"max":0.02},"focal_mm":{"max":50},"orientation":["landscape"],"tag":["trip"],"location":{"on":["server"]}}`
 	for _, paged := range []bool{false, true} {
@@ -205,30 +203,78 @@ func TestOrganizeFullFilterAndSort(t *testing.T) {
 			}
 		})
 	}
-	_, err = f.pool.Exec(t.Context(), `UPDATE photos SET captured_local='2026-02-01',imported_at='2026-02-02',edited_at='2026-02-03',rating=4 WHERE id IN(2,3); UPDATE photo_files SET file_name=CASE WHEN photo_id=1 THEN 'z.arw' ELSE 'a.arw' END WHERE photo_id<=3`)
+}
+
+func TestOrganizeSearchSort(t *testing.T) {
+	f := organizeFixture(t)
+	// Each column has a different ordering and one tied pair. Descending still
+	// breaks the tie by ascending photo ID, rather than reversing the whole list.
+	_, err := f.pool.Exec(t.Context(), `WITH fixture(id, captured, imported, edited, rating) AS (
+  VALUES (1,1,1,1,0), (2,1,2,2,2), (3,3,1,3,0), (4,2,3,1,1)
+ ) INSERT INTO photos(id,quick_key,captured_local,imported_at,edited_at,rating)
+ SELECT id,decode(repeat('00',32),'hex'),make_date(2026,1,captured),
+  make_date(2026,1,imported),make_date(2026,1,edited),rating FROM fixture;
+ INSERT INTO photo_files(photo_id,root_id,rel_path,file_name,size,mtime)
+ SELECT f.id,r.id,f.id||'/'||f.name,f.name,1,now()
+ FROM (VALUES (1,'a.arw'),(2,'c.arw'),(3,'b.arw'),(4,'a.arw')) f(id,name)
+ CROSS JOIN library_roots r WHERE r.name='photos';
+ INSERT INTO collections(id,name,kind,next_position) VALUES (1,'Sort','manual',3);
+ INSERT INTO collection_photos(collection_id,photo_id,position) VALUES (1,1,1),(1,2,0),(1,3,1),(1,4,2);`)
 	mustHTTP(t, err)
-	for _, tc := range []struct {
+
+	cases := []struct {
 		field     api.SortField
-		asc, desc []int64
+		asc, desc [4]int64
 	}{
-		{api.SortCaptured, []int64{1, 2, 3}, []int64{2, 3, 1}}, {api.SortImported, []int64{1, 2, 3}, []int64{2, 3, 1}},
-		{api.SortEdited, []int64{1, 2, 3}, []int64{2, 3, 1}}, {api.SortRating, []int64{1, 2, 3}, []int64{2, 3, 1}},
-		{api.SortFileName, []int64{2, 3, 1}, []int64{1, 2, 3}}, {api.SortCustom, []int64{2, 3, 1}, []int64{1, 2, 3}},
-	} {
-		for _, desc := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s_desc=%t", tc.field, desc), func(t *testing.T) {
-				var got api.SearchPhotosResult
-				f.json(t, "POST", "/photos/search", fmt.Sprintf(`{"filter":{"version":1,"source":{"collection_id":1}},"sort":{"by":%q,"desc":%t},"limit":3}`, tc.field, desc), 200, &got)
-				want := tc.asc
-				if desc {
-					want = tc.desc
-				}
-				if got.Total != 3 || !slices.Equal(got.PhotoIDs, want) {
-					t.Fatalf("%v want %v", got, want)
-				}
-			})
+		{api.SortCaptured, [4]int64{1, 2, 4, 3}, [4]int64{3, 4, 1, 2}},
+		{api.SortImported, [4]int64{1, 3, 2, 4}, [4]int64{4, 2, 1, 3}},
+		{api.SortEdited, [4]int64{1, 4, 2, 3}, [4]int64{3, 2, 1, 4}},
+		{api.SortRating, [4]int64{1, 3, 4, 2}, [4]int64{2, 4, 1, 3}},
+		{api.SortFileName, [4]int64{1, 4, 3, 2}, [4]int64{2, 3, 1, 4}},
+		{api.SortCustom, [4]int64{2, 1, 3, 4}, [4]int64{4, 1, 3, 2}},
+	}
+	seen := make(map[[4]int64]string)
+	for _, tc := range cases {
+		for _, order := range []struct {
+			desc bool
+			ids  [4]int64
+		}{{false, tc.asc}, {true, tc.desc}} {
+			name := fmt.Sprintf("%s_desc=%t", tc.field, order.desc)
+			if prior, exists := seen[order.ids]; exists {
+				t.Fatalf("sort fixture cannot distinguish %s from %s: both expect %v", prior, name, order.ids)
+			}
+			seen[order.ids] = name
 		}
 	}
+
+	const filter = `"filter":{"version":1,"source":{"collection_id":1}}`
+	assertOrder := func(t *testing.T, sortJSON string, want [4]int64) {
+		t.Helper()
+		t.Run("paged", func(t *testing.T) {
+			var got api.SearchPhotosResult
+			f.json(t, "POST", "/photos/search", `{`+filter+sortJSON+`,"limit":4}`, 200, &got)
+			if got.Total != len(want) || !slices.Equal(got.PhotoIDs, want[:]) {
+				t.Fatalf("paged sort: got %v (total %d), want %v", got.PhotoIDs, got.Total, want)
+			}
+		})
+		t.Run("streamed", func(t *testing.T) {
+			response := f.request(t, "POST", "/photos/search", `{`+filter+sortJSON+`}`)
+			if response.Code != 200 || response.Header().Get("Content-Type") != api.PhotoSearchStreamMediaType || !response.Flushed {
+				t.Fatalf("expected streamed search, got HTTP %d, headers %v: %s", response.Code, response.Header(), response.Body)
+			}
+			var parts []api.PhotoSearchPart
+			mustHTTP(t, client.ReadPhotoSearch(response.Body, func(part api.PhotoSearchPart) error { parts = append(parts, part); return nil }))
+			expected := []api.PhotoSearchPart{{Offset: 0, Total: len(want), PhotoIDs: want[:]}}
+			if !reflect.DeepEqual(parts, expected) {
+				t.Fatalf("streamed sort: got %+v, want %+v", parts, expected)
+			}
+		})
+	}
+	for _, tc := range cases {
+		t.Run(fmt.Sprintf("%s_desc=false", tc.field), func(t *testing.T) { assertOrder(t, fmt.Sprintf(`,"sort":{"by":%q,"desc":false}`, tc.field), tc.asc) })
+		t.Run(fmt.Sprintf("%s_desc=true", tc.field), func(t *testing.T) { assertOrder(t, fmt.Sprintf(`,"sort":{"by":%q,"desc":true}`, tc.field), tc.desc) })
+	}
+	t.Run("default", func(t *testing.T) { assertOrder(t, "", [4]int64{1, 2, 4, 3}) })
 }
 
 func TestOrganizeRouteValidationOnCatalog(t *testing.T) {
