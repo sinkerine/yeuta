@@ -43,9 +43,13 @@ type sidebarTesterAPI struct {
 	collections chan api.UpdateCollectionRequest
 	photos      chan api.UpdatePhotosRequest
 	watched     bool
+	folderList  []api.LibraryFolder
 }
 
 func (s *sidebarTesterAPI) ListLibraryFolders(context.Context, api.ListLibraryFoldersRequest) (api.ListLibraryFoldersResult, error) {
+	if s.folderList != nil {
+		return api.ListLibraryFoldersResult{Folders: s.folderList}, nil
+	}
 	return api.ListLibraryFoldersResult{Folders: []api.LibraryFolder{{Root: "generated", Path: "folder", Watched: s.watched}}}, nil
 }
 func (*sidebarTesterAPI) ListCollections(context.Context) (api.ListCollectionsResult, error) {
@@ -96,6 +100,54 @@ func TestSidebarMountedFolderActions(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Mutation: offer Watch or Unwatch on a subfolder covered by a watched parent,
+// or withhold Watch on a similarly named sibling outside the watched folder.
+func TestSidebarCoveredFolderActions(t *testing.T) {
+	list := []api.LibraryFolder{
+		{Root: "generated", Path: ".", Watched: false},
+		{Root: "generated", Path: "trip", Watched: true},
+		{Root: "generated", Path: "trip/day1", Watched: false},
+		{Root: "generated", Path: "trip-extra", Watched: false},
+	}
+	t.Run("covered_by_parent", func(t *testing.T) {
+		s := &sidebarTesterAPI{folders: make(chan api.UpdateLibraryFolderRequest, 1), folderList: list}
+		callbacks := make(chan func(), 12)
+		m := NewModel(t.Context(), s, func(f func()) { callbacks <- f })
+		folder := api.FolderRef{Root: "generated", Path: "trip/day1"}
+		m.state.Set(State{Loaded: true, Filter: api.Filter{Version: 1, Source: &api.FilterSource{Folder: &folder}}})
+		view := ui.NewTester(func() { SidebarWithNavigation(m, NewDetailsNavigation(), nil) }, 300, 640)
+		defer view.Close()
+		detailsTestWait(t, view, callbacks, "Rescan")
+		if view.HasExactText("Watch") || view.HasExactText("Unwatch") {
+			t.Fatalf("covered folder should not offer Watch or Unwatch: %v", view.Texts())
+		}
+		if err := view.Click("Rescan"); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case req := <-s.folders:
+			if req.Action != api.FolderActionRescan || req.Folder != folder {
+				t.Fatalf("got %+v", req)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("no rescan request")
+		}
+	})
+	t.Run("similar_sibling_not_covered", func(t *testing.T) {
+		s := &sidebarTesterAPI{folders: make(chan api.UpdateLibraryFolderRequest, 1), folderList: list}
+		callbacks := make(chan func(), 12)
+		m := NewModel(t.Context(), s, func(f func()) { callbacks <- f })
+		folder := api.FolderRef{Root: "generated", Path: "trip-extra"}
+		m.state.Set(State{Loaded: true, Filter: api.Filter{Version: 1, Source: &api.FilterSource{Folder: &folder}}})
+		view := ui.NewTester(func() { SidebarWithNavigation(m, NewDetailsNavigation(), nil) }, 300, 640)
+		defer view.Close()
+		detailsTestWait(t, view, callbacks, "Watch")
+		if view.HasExactText("Unwatch") || view.HasExactText("Rescan") {
+			t.Fatalf("uncovered sibling should only offer Watch: %v", view.Texts())
+		}
+	})
 }
 
 func TestSidebarMountedPhotoDrops(t *testing.T) {

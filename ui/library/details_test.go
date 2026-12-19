@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -549,4 +550,61 @@ func TestDetailsMountedSelectionLensOverrideConfirmAndClear(t *testing.T) {
 		t.Fatalf("clear apply request = %+v, want apply clear on %v", applyClear, wantIDs)
 	}
 	detailsTestWait(t, view, queue, "3 applied · 0 skipped · 0 failed")
+}
+
+// Mutation: report "Not watched" for a subfolder covered by a watched parent,
+// treat a similarly named sibling prefix as covered, or fail to resolve a
+// watched ancestor when viewing a single subfolder.
+func TestDetailsFolderWatchCoverage(t *testing.T) {
+	all := []api.LibraryFolder{
+		{Root: "photos", Path: ".", Computer: "server", PhotoCount: 10, Watched: true},
+		{Root: "photos", Path: "2026", Computer: "server", PhotoCount: 4, Watched: false},
+		{Root: "archive", Path: ".", Computer: "server", PhotoCount: 8, Watched: false},
+		{Root: "archive", Path: "trip", Computer: "server", PhotoCount: 5, Watched: true},
+		{Root: "archive", Path: "trip/day1", Computer: "server", PhotoCount: 2, Watched: false},
+		{Root: "archive", Path: "trip-extra", Computer: "server", PhotoCount: 1, Watched: false},
+		{Root: "archive", Path: "other", Computer: "server", PhotoCount: 2, Watched: false},
+	}
+	service := detailsTestViews{
+		folders: func(req api.ListLibraryFoldersRequest) (api.ListLibraryFoldersResult, error) {
+			if req.Folder == nil {
+				return api.ListLibraryFoldersResult{Folders: all}, nil
+			}
+			var matched []api.LibraryFolder
+			for _, f := range all {
+				if f.Root != req.Folder.Root {
+					continue
+				}
+				if f.Path == req.Folder.Path || (req.Folder.Recursive && (req.Folder.Path == "." || strings.HasPrefix(f.Path, req.Folder.Path+"/"))) {
+					matched = append(matched, f)
+				}
+			}
+			return api.ListLibraryFoldersResult{Folders: matched}, nil
+		},
+	}
+	queue := make(chan func(), 32)
+	model := NewModel(t.Context(), service, func(f func()) { queue <- f })
+	nav := NewDetailsNavigation()
+	nav.ShowFolders()
+	view := ui.NewTester(func() { DetailsWithNavigation(model, nav) }, 320, 1200)
+	defer view.Close()
+
+	detailsTestWait(t, view, queue, "archive/other")
+	for _, want := range []string{
+		"server · 10 photos · Watched",
+		"server · 4 photos · Covered by photos",
+		"server · 8 photos · Not watched",
+		"server · 5 photos · Watched",
+		"server · 2 photos · Covered by archive/trip",
+		"server · 1 photos · Not watched",
+		"server · 2 photos · Not watched",
+	} {
+		if !view.HasExactText(want) {
+			t.Fatalf("missing %q in %v", want, view.Texts())
+		}
+	}
+
+	nav.ShowFolder(api.FolderRef{Root: "photos", Path: "2026"})
+	view.Frame()
+	detailsTestWait(t, view, queue, "server · 4 photos · Covered by photos")
 }

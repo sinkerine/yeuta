@@ -89,12 +89,11 @@ func SidebarWithNavigation(model *Model, nav *DetailsNavigation, drops *FileDrop
 		ui.Text("Folders").Style(style.FontWeight(style.Bold))
 		detailsReadStatus(folders)
 		ui.Dynamic(func() {
-			for _, entry := range folders.Get().value.Folders {
+			all := folders.Get().value.Folders
+			for _, entry := range all {
 				folder := api.FolderRef{Root: entry.Root, Path: entry.Path}
-				name := entry.Root
-				if entry.Path != "" && entry.Path != "." {
-					name += "/" + entry.Path
-				}
+				name := folderDisplayName(entry.Root, entry.Path)
+				covered := !entry.Watched && folderCoveredBy(entry, all) != ""
 				selected := func() bool {
 					s := model.State().Filter.Source
 					return s != nil && s.Folder != nil && s.Folder.Root == folder.Root && s.Folder.Path == folder.Path
@@ -102,10 +101,13 @@ func SidebarWithNavigation(model *Model, nav *DetailsNavigation, drops *FileDrop
 				sidebarSourceButton(name, selected, func() { selectSource(&api.FilterSource{Folder: &folder}); nav.ShowFolder(folder) })
 				ui.Dynamic(func() {
 					if selected() {
-						if entry.Watched {
+						switch {
+						case entry.Watched:
 							actions.folderButton("Unwatch", api.FolderActionUnwatch, folder)
 							actions.folderButton("Rescan", api.FolderActionRescan, folder)
-						} else {
+						case covered:
+							actions.folderButton("Rescan", api.FolderActionRescan, folder)
+						default:
 							actions.folderButton("Watch", api.FolderActionWatch, folder)
 						}
 					}

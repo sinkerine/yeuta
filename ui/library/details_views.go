@@ -5,11 +5,84 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sinkerine/yeuta/api"
 )
+
+type detailsFoldersData struct {
+	folders []api.LibraryFolder
+	all     []api.LibraryFolder
+}
+
+func folderDisplayName(root, path string) string {
+	if path != "" && path != "." {
+		return root + "/" + path
+	}
+	return root
+}
+
+func folderNormalizedPath(path string) string {
+	if path == "" {
+		return "."
+	}
+	return path
+}
+
+func folderIsAncestor(ancestor, descendant string) bool {
+	ancestor = folderNormalizedPath(ancestor)
+	descendant = folderNormalizedPath(descendant)
+	if ancestor == descendant {
+		return false
+	}
+	if ancestor == "." {
+		return true
+	}
+	return strings.HasPrefix(descendant, ancestor+"/")
+}
+
+// folderCoveredBy returns the display name of the nearest watched ancestor
+// covering folder, or "" when no ancestor watch covers it.
+func folderCoveredBy(folder api.LibraryFolder, all []api.LibraryFolder) string {
+	var best string
+	bestDepth := -1
+	for _, candidate := range all {
+		if !candidate.Watched || candidate.Root != folder.Root || !folderIsAncestor(candidate.Path, folder.Path) {
+			continue
+		}
+		norm := folderNormalizedPath(candidate.Path)
+		depth := 0
+		if norm != "." {
+			depth = len(norm)
+		}
+		if depth > bestDepth {
+			bestDepth = depth
+			best = folderDisplayName(candidate.Root, candidate.Path)
+		}
+	}
+	return best
+}
+
+func folderWatchState(folder api.LibraryFolder, all []api.LibraryFolder) string {
+	if folder.Watched {
+		return "Watched"
+	}
+	if cover := folderCoveredBy(folder, all); cover != "" {
+		return "Covered by " + cover
+	}
+	return "Not watched"
+}
+
+func foldersNeedAncestorWatch(folders []api.LibraryFolder) bool {
+	for _, folder := range folders {
+		if !folder.Watched && folderNormalizedPath(folder.Path) != "." {
+			return true
+		}
+	}
+	return false
+}
 
 func detailsFolders(model *Model, page detailsPage) {
 	var request api.ListLibraryFoldersRequest
@@ -17,26 +90,29 @@ func detailsFolders(model *Model, page detailsPage) {
 		folder := page.folder
 		request.Folder = &folder
 	}
-	folders := detailsRead(model, func() detailsReadKey[bool] { return detailsReadKey[bool]{revision: model.State().Invalidation} }, func(ctx context.Context, _ bool) (api.ListLibraryFoldersResult, error) {
-		return model.API().ListLibraryFolders(ctx, request)
+	folders := detailsRead(model, func() detailsReadKey[bool] { return detailsReadKey[bool]{revision: model.State().Invalidation} }, func(ctx context.Context, _ bool) (detailsFoldersData, error) {
+		res, err := model.API().ListLibraryFolders(ctx, request)
+		if err != nil {
+			return detailsFoldersData{}, err
+		}
+		all := res.Folders
+		if page.folderSet && foldersNeedAncestorWatch(res.Folders) {
+			root := api.FolderRef{Root: page.folder.Root, Path: ".", Recursive: true}
+			if rootRes, err := model.API().ListLibraryFolders(ctx, api.ListLibraryFoldersRequest{Folder: &root}); err == nil {
+				all = rootRes.Folders
+			}
+		}
+		return detailsFoldersData{folders: res.Folders, all: all}, nil
 	})
 	detailsReadStatus(folders)
 	ui.Dynamic(func() {
 		result := folders.Get()
-		if len(result.value.Folders) == 0 && !result.loading && result.problem == "" {
+		if len(result.value.folders) == 0 && !result.loading && result.problem == "" {
 			detailsText("No folders")
 		}
-		for _, folder := range result.value.Folders {
-			name := folder.Root
-			if folder.Path != "" && folder.Path != "." {
-				name += "/" + folder.Path
-			}
-			detailsText(name)
-			state := "Not watched"
-			if folder.Watched {
-				state = "Watched"
-			}
-			detailsText(fmt.Sprintf("%s · %d photos · %s", folder.Computer, folder.PhotoCount, state))
+		for _, folder := range result.value.folders {
+			detailsText(folderDisplayName(folder.Root, folder.Path))
+			detailsText(fmt.Sprintf("%s · %d photos · %s", folder.Computer, folder.PhotoCount, folderWatchState(folder, result.value.all)))
 			if folder.LastScanAt != nil {
 				detailsText("Last scan: " + detailsLocalTime(*folder.LastScanAt))
 			}
