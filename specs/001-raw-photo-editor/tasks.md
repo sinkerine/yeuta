@@ -39,15 +39,15 @@
 
 T006 and T008 write to scratch only. Their findings, and any timing that T008 measures, are recorded when they join, with nothing else running. T007 measures timing, so it runs alone.
 
-- [ ] T001 Create `flake.nix` with a dev shell for Go 1.27, `git-lfs`, a C/C++ toolchain (for cgo shims in `yeuta-worker`), PostgreSQL 18, Chromium, Firefox, `exiftool`, `just`, the Vulkan loader and the mygo Linux libraries (GTK 4, WebKitGTK). Use the computer's own GPU driver, and require no CUDA or ROCm (FR-074)
-- [ ] T002 Create `go.mod` with mygo pinned to the `803ebee` pseudo-version and the versions in plan.md, the directory layout from plan.md, and `.gitignore`
-- [ ] T003 Create the `yeuta-worker` skeleton: `cmd/yeuta-worker/main.go` and `internal/worker/`
-- [ ] T004 Create `justfile` with the commands in quickstart.md. `check` includes cgo-free builds for `cmd/yeutad` and `cmd/yeuta` (desktop and `js/wasm`), a cgo-free build for `cmd/yeuta-local`, a cgo build for `cmd/yeuta-worker`, and `tests/boundaries_test.go`, which fails if anything outside `ui/` and `cmd/yeuta/` imports mygo, if `develop/` performs I/O, or if `cmd/yeutad`, `cmd/yeuta-local` or `cmd/yeuta` imports `internal/worker`. Add `private.example.toml` and a check that no tracked file contains a value from the private file described in `contracts/configuration.md`. Add `just fixtures`, which fetches the files in `tests/fixtures/manifest.json` from Git LFS and rejects a wrong checksum, and a check that every file in `tests/fixtures/files/` is stored in Git LFS and has an entry with source, license and checksum, and that tests open photos only from the fixture or temporary folders (FR-077)
-- [ ] T005 Create root `AGENTS.md` with scratch paths, checks, the rule that E2E runs only at the end of each phase, the rule that test files are public or generated and never the owner's (FR-077), the rule that private paths and hosts stay out of the repository, and the approved `yeuta-fullstack` declaration copied exactly from plan.md
-- [ ] T006 [P] Spike S1 in scratch: box selection, `Reorder`, cell `DragFrom`, and the capture-phase web drop with 5 GB of files, on Linux desktop, Chromium and Firefox. Record results in `specs/001-raw-photo-editor/research.md`
-- [ ] T007 Spike S2 in scratch: shader frame time, input-to-display time the 256 px histogram and the color difference from the Go engine on native Linux, Chromium and Firefox, on an NVIDIA computer. Record results in `specs/001-raw-photo-editor/research.md`
-- [ ] T008 [P] Spike S3 in scratch: decode the public lossless L and uncompressed ARW files in research.md R21 with LibRaw. Record support, timing and embedded preview sizes in `specs/001-raw-photo-editor/research.md`
-- [ ] T009 **Verifier**: Run `just check` from a clean checkout and confirm each spike record against its evidence
+- [X] T001 Create `flake.nix` with a dev shell for Go 1.27, `git-lfs`, a C/C++ toolchain (for cgo shims in `yeuta-worker`), PostgreSQL 18, Chromium, Firefox, `exiftool`, `just`, the Vulkan loader and the mygo Linux libraries (GTK 4, WebKitGTK). Use the computer's own GPU driver, and require no CUDA or ROCm (FR-074)
+- [X] T002 Create `go.mod` with mygo pinned to the `803ebee` pseudo-version and the versions in plan.md, the directory layout from plan.md, and `.gitignore`
+- [X] T003 Create the `yeuta-worker` skeleton: `cmd/yeuta-worker/main.go` and `internal/worker/`
+- [X] T004 Create `justfile` with the commands in quickstart.md. `check` includes cgo-free builds for `cmd/yeutad` and `cmd/yeuta` (desktop and `js/wasm`), a cgo-free build for `cmd/yeuta-local`, a cgo build for `cmd/yeuta-worker`, and `tests/boundaries_test.go`, which fails if anything outside `ui/` and `cmd/yeuta/` imports mygo, if `develop/` performs I/O, or if `cmd/yeutad`, `cmd/yeuta-local` or `cmd/yeuta` imports `internal/worker`. Add `private.example.toml` and a check that no tracked file contains a value from the private file described in `contracts/configuration.md`. Add `just fixtures`, which fetches the files in `tests/fixtures/manifest.json` from Git LFS and rejects a wrong checksum, and a check that every file in `tests/fixtures/files/` is stored in Git LFS and has an entry with source, license and checksum, and that tests open photos only from the fixture or temporary folders (FR-077)
+- [X] T005 Create root `AGENTS.md` with scratch paths, checks, the rule that E2E runs only at the end of each phase, the rule that test files are public or generated and never the owner's (FR-077), the rule that private paths and hosts stay out of the repository, and the approved `yeuta-fullstack` declaration copied exactly from plan.md
+- [X] T006 [P] Spike S1 in scratch: box selection, `Reorder`, cell `DragFrom`, and the capture-phase web drop with 5 GB of files, on Linux desktop, Chromium and Firefox. Record results in `specs/001-raw-photo-editor/research.md`
+- [X] T007 Spike S2 in scratch: shader frame time, input-to-display time the 256 px histogram and the color difference from the Go engine on native Linux, Chromium and Firefox, on an NVIDIA computer. Record results in `specs/001-raw-photo-editor/research.md`
+- [X] T008 [P] Spike S3 in scratch: decode the public lossless L and uncompressed ARW files in research.md R21 with LibRaw. Record support, timing and embedded preview sizes in `specs/001-raw-photo-editor/research.md`
+- [X] T009 **Verifier**: Run `just check` from a clean checkout and confirm each spike record against its evidence
 - [ ] T010 **Owner**: Decide how to proceed on any spike that failed, before the milestone that depends on it
 
 ## M1.1: Catalog and Ingest (Stories 1, 3)
@@ -147,7 +147,8 @@ T039 is written first in its failing state, and T040 makes it pass, so the step 
 | 3 | T047 | T049 → T050 |
 | 4 | T052 → T053 |  |
 | 5 | T054 |  |
-| 6 | T055 |  |
+| 6 | T054a |  |
+| 7 | T055 |  |
 
 - [ ] T043 [US3] Write tests in `client/client_test.go` for errors, event reconnecting and refetching, then implement `client/` (S3.1, S3.4)
 - [ ] T044 [US1] Create the client shell in `cmd/yeuta/main.go` and `ui/app.go`, and serve the web build from `internal/httpapi/static.go` (FR-012)
@@ -161,6 +162,7 @@ T039 is written first in its failing state, and T040 makes it pass, so the step 
 - [ ] T052 Write benchmarks in `tests/bench/library_test.go` for a change reaching other clients, batch actions from the UI, and selecting all of 100,000 photos (SC-005, SC-013, SC-015)
 - [ ] T053 [US1] Write the Phase 1 E2E journey in `tests/e2e/library_test.go`: desktop build, web and MCP client, including a server restart and a 5 GB web drop (S1.1, S1.3, S3.1, S7.7, FR-012)
 - [ ] T054 **Verifier**: Run the Phase 1 E2E journey through `agent-job`, the quickstart scenarios, and measure SC-005, SC-013 and SC-015 (SC-005, SC-013, SC-015, SC-007, SC-016)
+- [ ] T054a Create `Dockerfile` and `.dockerignore` at the repository root to build the `yeutad` service (including the `js/wasm` web build) from the local repository with `CGO_ENABLED=0`, and verify the image builds and starts `yeutad`
 - [ ] T055 **Reviewer**: Review the complete Phase 1 diff
 
 ## M2.1: Decode and Render (Stories 2, 3)
