@@ -21,6 +21,8 @@ func TestReadPhotoSearchTruncationAndFraming(t *testing.T) {
 		{`{"offset":0,"total":1,"photo_ids":[1]}`, nil, 1},
 		{``, io.ErrUnexpectedEOF, 0},
 		{`{"offset":1,"total":1,"photo_ids":[1]}`, errors.New("invalid"), 0},
+		{`{"total":0,"photo_ids":[]}`, errors.New("missing offset"), 0},
+		{`{"offset":0,"photo_ids":[]}`, errors.New("missing total"), 0},
 		{`{"offset":0,"total":0,"photo_ids":[]} {"offset":0,"total":0,"photo_ids":[]}`, errors.New("trailing"), 1},
 	} {
 		called := 0

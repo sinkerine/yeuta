@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/sinkerine/yeuta/api"
@@ -30,4 +31,27 @@ func (l *Library) GetPhoto(ctx context.Context, req api.GetPhotoRequest) (api.Ph
 		err = notFound("photo not found")
 	}
 	return p, err
+}
+
+func (l *Library) GetPhotoSummaries(ctx context.Context, req api.GetPhotoSummariesRequest) (api.GetPhotoSummariesResult, error) {
+	if len(req.PhotoIDs) == 0 || len(req.PhotoIDs) > api.MaxPhotoSummaries {
+		return api.GetPhotoSummariesResult{}, invalid(fmt.Sprintf("photo_ids must contain between 1 and %d ids", api.MaxPhotoSummaries))
+	}
+	for _, id := range req.PhotoIDs {
+		if id <= 0 {
+			return api.GetPhotoSummariesResult{}, invalid("photo_ids must be positive")
+		}
+	}
+	rows, err := l.pool.Query(ctx, `SELECT p.id,p.revision,p.rating,p.flag,p.color_label
+ FROM unnest($1::bigint[]) WITH ORDINALITY AS requested(id,ord)
+ JOIN photos p ON p.id=requested.id WHERE p.state='active' ORDER BY requested.ord`, req.PhotoIDs)
+	if err != nil {
+		return api.GetPhotoSummariesResult{}, err
+	}
+	photos, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (api.PhotoSummary, error) {
+		var p api.PhotoSummary
+		err := row.Scan(&p.PhotoID, &p.Revision, &p.Rating, &p.Flag, &p.ColorLabel)
+		return p, err
+	})
+	return api.GetPhotoSummariesResult{Photos: photos}, err
 }

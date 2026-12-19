@@ -16,6 +16,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/sinkerine/yeuta/api"
+	"github.com/sinkerine/yeuta/client"
 	"github.com/sinkerine/yeuta/internal/catalog"
 	"github.com/sinkerine/yeuta/internal/change"
 	"github.com/sinkerine/yeuta/tests/testdb"
@@ -240,4 +241,64 @@ func TestEventsHeartbeat(t *testing.T) {
 			t.Fatalf("heartbeat delimiter: %q, %v", line, err)
 		}
 	}
+}
+
+func TestClientRefetchAfterEventServerRestart(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	defer cancel()
+	changeListener, err := catalog.StartChangeListener(ctx, testdb.Open(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer changeListener.Close()
+	start := func(addr string) (*Server, string, <-chan error) {
+		t.Helper()
+		listener, err := net.Listen("tcp4", addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		host := listener.Addr().String()
+		server := NewServer(host, []string{host}, nil, func(m *http.ServeMux) { RegisterEvents(m, changeListener) })
+		done := make(chan error, 1)
+		go func() { done <- server.Serve(listener) }()
+		t.Cleanup(func() { _ = server.Close() })
+		return server, host, done
+	}
+	server, address, stopped := start("127.0.0.1:0")
+	c, err := client.New("http://"+address, "Restart test", "desktop", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	watch := c.WatchEvents(ctx)
+	defer watch.Close()
+	expect := func(state client.ConnectionState, refetch bool) {
+		t.Helper()
+		for {
+			select {
+			case <-ctx.Done():
+				t.Fatalf("timed out waiting for %s, refetch %v", state, refetch)
+			case _, ok := <-watch.Ready():
+				if !ok {
+					t.Fatal("watch ended")
+				}
+				update := watch.Take()
+				if update.State == state {
+					if update.Refetch != refetch {
+						t.Fatalf("unexpected update %+v", update)
+					}
+					return
+				}
+			}
+		}
+	}
+	expect(client.Connected, true)
+	if err = server.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err = <-stopped; !errors.Is(err, http.ErrServerClosed) {
+		t.Fatal(err)
+	}
+	expect(client.Reconnecting, false)
+	start(address)
+	expect(client.Connected, true)
 }

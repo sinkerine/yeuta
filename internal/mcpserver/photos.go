@@ -22,6 +22,7 @@ func registerPhotos(s *mcp.Server, l *app.Library) {
 	addRead(s, "search_photos", "Find active photos by filter and sort; page through the ordered IDs with offset and limit: add the number of returned photo_ids to offset until total is reached. Custom sort requires a manual collection source.", l.SearchPhotos)
 	addRead(s, "get_filter_values", "List matching facet values and counts, excluding that facet's own constraint.", l.GetFilterValues)
 	addRead(s, "get_photo", "Read a photo's metadata, revisions and known file locations.", l.GetPhoto)
+	addRead(s, "get_photo_summaries", "Read rating, flag, color label and revision for up to 256 visible photos in requested order. Missing or inactive photos are omitted.", l.GetPhotoSummaries)
 	addTool(s, "get_thumbnail", "Read the embedded JPEG thumbnail for a photo without modifying its original.", readOnly, func(ctx context.Context, req api.GetThumbnailRequest) (any, error) {
 		image, err := l.GetThumbnail(ctx, req)
 		if err != nil {

@@ -17,6 +17,7 @@ import (
 )
 
 func RegisterLibrary(mux *http.ServeMux, library *app.Library) {
+	registerUseCase(mux, "POST /api/v1/photos/summaries", jsonRequest[api.GetPhotoSummariesRequest], library.GetPhotoSummaries)
 	registerUseCase(mux, "GET /api/v1/photos/{id}", photoRequest, library.GetPhoto)
 	mux.HandleFunc("GET /api/v1/photos/{id}/thumbnail", func(w http.ResponseWriter, r *http.Request) {
 		req, err := photoRequest(r)

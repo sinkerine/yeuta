@@ -28,6 +28,7 @@ var useCases = []useCase{
 	{app: "Library.SearchPhotos", route: "POST /photos/search", tool: "search_photos", args: `{"filter":{"version":1},"sort":{"by":"rating","desc":true},"offset":1,"limit":1}`, want: `{"photo_ids":[1],"total":3}`},
 	{app: "Library.GetFilterValues", route: "POST /photos/facets", tool: "get_filter_values", args: `{"filter":{"version":1,"tag":["Town"]},"field":"rating"}`, want: `{"values":[{"value":4,"count":1}]}`},
 	{app: "Library.GetPhoto", route: "GET /photos/{id}", tool: "get_photo", id: "2", args: `{"photo_id":2}`, want: `{"id":2,"rating":4}`},
+	{app: "Library.GetPhotoSummaries", route: "POST /photos/summaries", tool: "get_photo_summaries", args: `{"photo_ids":[3,999,2]}`, want: `{"photos":[{"photo_id":3,"rating":1,"revision":0,"flag":"none","color_label":"none"},{"photo_id":2,"rating":4,"revision":0,"flag":"none","color_label":"none"}]}`},
 	{app: "Library.GetThumbnail", route: "GET /photos/{id}/thumbnail", tool: "get_thumbnail", id: "2", args: `{"photo_id":2}`},
 	{app: "Library.UpdatePhotos", route: "POST /photos/update", tool: "update_photos", args: `{"target":{"photo_ids":[2]},"rating":5,"flag":"reject","color_label":"purple","add_tags":["Road"],"remove_tags":["Town"]}`, want: `{"operation_id":1,"applied":1,"skipped":0,"failed":0,"items":[{"photo_id":2,"status":"applied"}]}`},
 	{app: "Library.SetLensProfile", route: "POST /photos/lens-profile", tool: "set_lens_profile", args: `{"target":{"photo_ids":[2]},"profile_id":null}`, want: `{"operation_id":2,"applied":1,"items":[{"photo_id":2,"status":"applied"}]}`},
@@ -144,7 +145,7 @@ func TestHTTPAndMCPParity(t *testing.T) {
 				}
 				httpArgs["client_name"], httpArgs["client_id"] = "parity", "browser"
 				arguments["client_name"] = "parity"
-				if tc.tool == "search_photos" || tc.tool == "get_filter_values" {
+				if !argumentWrite(tc.tool) {
 					for _, args := range []map[string]any{httpArgs, arguments} {
 						delete(args, "client_name")
 						delete(args, "client_id")

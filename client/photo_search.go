@@ -1,4 +1,4 @@
-// Package client decodes Yeuta transport responses.
+// Package client provides the typed Yeuta HTTP and event client.
 package client
 
 import (
@@ -15,8 +15,12 @@ func ReadPhotoSearch(r io.Reader, receive func(api.PhotoSearchPart) error) error
 	decoder := json.NewDecoder(r)
 	offset, total := 0, -1
 	for {
-		var part api.PhotoSearchPart
-		err := decoder.Decode(&part)
+		var record struct {
+			Offset   *int    `json:"offset"`
+			Total    *int    `json:"total"`
+			PhotoIDs []int64 `json:"photo_ids"`
+		}
+		err := decoder.Decode(&record)
 		if err == io.EOF {
 			if offset != total {
 				return io.ErrUnexpectedEOF
@@ -26,6 +30,10 @@ func ReadPhotoSearch(r io.Reader, receive func(api.PhotoSearchPart) error) error
 		if err != nil {
 			return err
 		}
+		if record.Offset == nil || record.Total == nil || *record.Total < 0 {
+			return fmt.Errorf("missing offset or invalid total at photo search offset %d", offset)
+		}
+		part := api.PhotoSearchPart{Offset: *record.Offset, Total: *record.Total, PhotoIDs: record.PhotoIDs}
 		if total < 0 {
 			total = part.Total
 		}

@@ -72,8 +72,18 @@ bench name="all":
 # Full-stack journey (Phase 1 is complete at M1.4).
 e2e: (_unavailable "M1.4")
 
-# Temporary database, server and desktop client.
-dev: (_unavailable "M1.4")
+# Build the pinned mygo web client under the workspace scratch directory.
+build-web:
+    version=$(go list -m -f '{{{{.Version}}' github.com/egoist/mygo); CGO_ENABLED=0 go run "github.com/egoist/mygo/cmd/mygo@$version" build -platform web -o "${YEUTA_SCRATCH:?run inside nix develop}/web-build" ./cmd/yeuta
+
+# Build yeutad with the web client bundled. Plain go build needs no assets.
+build-server: build-web
+    go run ./packaging/webbundle "$YEUTA_SCRATCH/web-build/web" "$YEUTA_SCRATCH/web-build"
+    CGO_ENABLED=0 go build -overlay "$YEUTA_SCRATCH/web-build/overlay.json" -o "$YEUTA_SCRATCH/web-build/yeutad" ./cmd/yeutad
+
+# Temporary database, generated library, server and desktop client.
+dev:
+    bash packaging/dev.sh
 
 [private]
 _unavailable milestone:

@@ -131,7 +131,7 @@ func TestToolSchemaAndValidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tools.Tools) != 20 {
+	if len(tools.Tools) != 21 {
 		t.Fatalf("tools = %d", len(tools.Tools))
 	}
 	for _, test := range []struct {

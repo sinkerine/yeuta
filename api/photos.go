@@ -144,3 +144,23 @@ type SetLensProfileRequest struct {
 	TargetWriteRequest
 	ProfileID *string `json:"profile_id"` // nil clears the override.
 }
+
+const MaxPhotoSummaries = 256
+
+type GetPhotoSummariesRequest struct {
+	PhotoIDs []int64 `json:"photo_ids"`
+}
+
+// PhotoSummary is the lightweight grid record, with no EXIF, files or image bytes.
+type PhotoSummary struct {
+	PhotoID    int64      `json:"photo_id"`
+	Revision   int64      `json:"revision"`
+	Rating     int        `json:"rating"`
+	Flag       Flag       `json:"flag"`
+	ColorLabel ColorLabel `json:"color_label"`
+}
+
+type GetPhotoSummariesResult struct {
+	// Photos preserves requested order and omits absent or inactive photos.
+	Photos []PhotoSummary `json:"photos"`
+}

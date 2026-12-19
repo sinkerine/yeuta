@@ -203,7 +203,7 @@ func runArgumentCases(t *testing.T, httpSide, mcpSide fixture, cases []argumentC
 
 func argumentWrite(tool string) bool {
 	switch tool {
-	case "search_photos", "get_filter_values", "get_photo", "get_thumbnail", "list_tags", "list_collections", "list_operations", "list_library_folders", "list_equipment", "list_jobs", "get_job":
+	case "search_photos", "get_filter_values", "get_photo", "get_photo_summaries", "get_thumbnail", "list_tags", "list_collections", "list_operations", "list_library_folders", "list_equipment", "list_jobs", "get_job":
 		return false
 	default:
 		return true

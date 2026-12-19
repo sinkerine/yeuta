@@ -190,6 +190,7 @@ func phaseOneArgumentCases(t *testing.T) []argumentCase {
 	cases = append(cases, []argumentCase{
 		{tool: "update_collection", variant: "remove", body: `{"action":"remove","collection_id":2,"base_revision":3,"photo_ids":[2,3],"offset":1}`, preview: true},
 		{tool: "get_photo", body: `{"photo_id":2}`}, {tool: "get_thumbnail", body: `{"photo_id":2}`},
+		{tool: "get_photo_summaries", body: `{"photo_ids":[2,1]}`},
 		{tool: "list_tags", body: `{}`}, {tool: "list_collections", body: `{}`},
 		{tool: "list_operations", body: `{"before_id":3,"limit":1}`},
 		{tool: "undo_operation", variant: "undo", body: `{"id":1,"redo":false}`},

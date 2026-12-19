@@ -32,6 +32,7 @@ func TestPublishedToolSchemas(t *testing.T) {
 		"search_photos":         {"filter sort offset limit", "filter", false, false, false},
 		"get_filter_values":     {"filter field", "filter field", false, false, false},
 		"get_photo":             {"photo_id", "photo_id", false, false, false},
+		"get_photo_summaries":   {"photo_ids", "photo_ids", false, false, false},
 		"get_thumbnail":         {"photo_id", "photo_id", false, false, false},
 		"update_photos":         {"target dry_run rating flag color_label add_tags remove_tags offset", "target", true, true, false},
 		"set_lens_profile":      {"target dry_run profile_id offset", "target profile_id", true, true, false},

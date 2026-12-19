@@ -110,6 +110,7 @@ func runServer(ctx context.Context, cfg config, listener net.Listener) error {
 		httpapi.RegisterOrganize(mux, library)
 		httpapi.RegisterUploads(mux, uploads)
 		httpapi.RegisterEvents(mux, changes)
+		httpapi.RegisterStatic(mux)
 		mcpserver.Register(mux, library, uploads, cfg.AllowedOrigins)
 	})
 
