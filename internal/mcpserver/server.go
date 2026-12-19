@@ -58,58 +58,35 @@ func invalid(message string) api.Error { return api.Error{Code: api.InvalidArgum
 
 func addTool[T any](server *mcp.Server, name, description string, hints mcp.ToolAnnotations, run func(context.Context, T) (any, error)) {
 	schema := inputSchema[T]()
-	var variants []api.ActionVariant
-	switch any(new(T)).(type) {
-	case *api.UpdateTagRequest:
-		variants = api.TagActionVariants()
-	case *updateCollectionArgs:
-		variants = api.CollectionActionVariants()
+	resolved, err := schema.Resolve(nil)
+	if err != nil {
+		panic("invalid MCP schema for " + name + ": " + err.Error())
 	}
-	server.AddTool(&mcp.Tool{Name: name, Description: description, Annotations: &hints, InputSchema: schema}, func(ctx context.Context, call *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	server.AddTool(&mcp.Tool{Name: name, Description: description, Annotations: &hints, InputSchema: resolved.Schema()}, func(ctx context.Context, call *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		raw := call.Params.Arguments
 		if len(raw) == 0 {
 			raw = json.RawMessage(`{}`)
 		}
-		var fields map[string]json.RawMessage
+		var fields map[string]any
 		if err := jsonv2.Unmarshal(raw, &fields); err != nil || fields == nil {
 			return toolError(invalid("arguments must be a JSON object")), nil
-		}
-		for _, key := range schema.Required {
-			value, present := fields[key]
-			if !present || string(value) == "null" && key != "profile_id" {
-				return toolError(invalid(key + " is required")), nil
-			}
 		}
 		for _, key := range []string{"client_id", "source", "operation_id"} {
 			if _, present := fields[key]; present {
 				return toolError(invalid(key + " is not an MCP argument")), nil
 			}
 		}
-		if schema.Properties["client_name"] != nil {
-			var name string
-			if err := json.Unmarshal(fields["client_name"], &name); err != nil || strings.TrimSpace(name) == "" {
-				return toolError(invalid("client_name is required")), nil
-			}
+		if err := resolved.Validate(fields); err != nil {
+			return toolError(invalid(schemaViolation(err))), nil
 		}
-		if len(variants) > 0 {
-			var action, kind string
-			if raw, ok := fields["action"]; ok {
-				if err := json.Unmarshal(raw, &action); err != nil {
-					return toolError(invalid("action must be a string")), nil
-				}
-			}
-			if raw, ok := fields["kind"]; ok {
-				if err := json.Unmarshal(raw, &kind); err != nil {
-					return toolError(invalid("kind must be a string")), nil
-				}
-			}
-			if err := api.ValidateActionFields(variants, action, kind, func(key string) bool { _, ok := fields[key]; return ok }); err != nil {
-				return toolError(err), nil
+		if schema.Properties["client_name"] != nil {
+			if name, _ := fields["client_name"].(string); strings.TrimSpace(name) == "" {
+				return toolError(invalid("client_name must not be blank")), nil
 			}
 		}
 		var input T
-		if err := jsonv2.Unmarshal(raw, &input, jsonv2.RejectUnknownMembers(true)); err != nil {
-			return toolError(invalid("invalid tool arguments: " + err.Error())), nil
+		if err := jsonv2.Unmarshal(raw, &input); err != nil {
+			return toolError(invalid("arguments do not match the request type")), nil
 		}
 		if req, ok := ctx.Value(requestKey{}).(*http.Request); ok {
 			// Legacy stateless requests cannot receive a cancellation notification in

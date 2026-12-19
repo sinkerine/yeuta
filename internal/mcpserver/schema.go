@@ -2,9 +2,11 @@ package mcpserver
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/sinkerine/yeuta/api"
@@ -81,6 +83,13 @@ func bounded(schema *jsonschema.Schema, min, max, fallback int, description stri
 }
 
 func annotateSchema(schema *jsonschema.Schema) {
+	// Optional fields are omitted, not null. The lens tool explicitly restores
+	// null for profile_id, where it means clear the override.
+	schema.Types = slices.DeleteFunc(schema.Types, func(kind string) bool { return kind == "null" })
+	if len(schema.Types) == 1 {
+		schema.Type, schema.Types = schema.Types[0], nil
+	}
+
 	for key, field := range schema.Properties {
 		annotateSchema(field)
 		switch key {
@@ -137,7 +146,9 @@ func annotateSchema(schema *jsonschema.Schema) {
 			requireExactlyOne(field, "folder", "collection_id")
 		case "target":
 			requireExactlyOne(field, "photo_ids", "folder")
-			field.Properties["photo_ids"].MaxItems = new(api.MaxExplicitTargetPhotos)
+			// Let the app return too_many with the actual count instead of a
+			// schema error for an oversized explicit target.
+			field.Properties["photo_ids"].Description = fmt.Sprintf("At most %d explicit photo IDs; larger targets return too_many.", api.MaxExplicitTargetPhotos)
 			field.DependentRequired = map[string][]string{"filter": {"folder"}, "max_photos": {"folder"}}
 			if filter := field.Properties["filter"]; filter != nil {
 				delete(filter.Properties, "source")
@@ -182,4 +193,33 @@ func setActionVariants(schema *jsonschema.Schema, variants []api.ActionVariant) 
 // replay fingerprints, but agents do not have to supply them in requests.
 func allowOmission(schema *jsonschema.Schema, name string) {
 	schema.Required = slices.DeleteFunc(schema.Required, func(field string) bool { return field == name })
+}
+
+// The pinned validator wraps failures in schema locations, but its leaf error
+// may include supplied values. Expose only trusted locations and rule names.
+func schemaViolation(err error) string {
+	location := "arguments"
+	for cause := errors.Unwrap(err); cause != nil; cause = errors.Unwrap(err) {
+		prefix, _, _ := strings.Cut(err.Error(), ": ")
+		if path, ok := strings.CutPrefix(prefix, "validating /"); ok {
+			location = "/" + path
+		}
+		err = cause
+	}
+	if strings.HasPrefix(err.Error(), "unexpected additional properties") {
+		return location + ": unexpected property"
+	}
+	if required, ok := strings.CutPrefix(err.Error(), "required: missing properties: "); ok {
+		// Required property names come from the published schema, not the input.
+		return location + ": missing required properties " + required
+	}
+	rule, _, _ := strings.Cut(err.Error(), ":")
+	switch rule {
+	case "required", "type", "enum", "oneOf", "not", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "minLength", "maxLength", "pattern", "minItems", "maxItems", "uniqueItems":
+		return location + ": violates schema rule " + rule
+	}
+	if strings.HasPrefix(rule, "dependentRequired[") {
+		return location + ": violates schema rule dependentRequired"
+	}
+	return location + ": violates the input schema"
 }

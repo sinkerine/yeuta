@@ -204,12 +204,18 @@ func (w *Watcher) enqueueScan(ctx context.Context) (bool, error) {
 func (w *Watcher) HandleJob(ctx context.Context, kind string, input json.RawMessage) error {
 	switch kind {
 	case ScanJob:
+		// The persisted empty object requests all configured watches, not a
+		// request-side FolderRef. Keep it distinct from a named root's path.
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(input, &fields); err != nil {
+			return fmt.Errorf("decode ingest scan job: %w", err)
+		}
+		if fields != nil && len(fields) == 0 {
+			return w.Scan(ctx)
+		}
 		var folder api.FolderRef
 		if err := json.Unmarshal(input, &folder); err != nil {
 			return fmt.Errorf("decode ingest scan job: %w", err)
-		}
-		if folder.Root == "" {
-			return w.Scan(ctx)
 		}
 		if _, ok := w.config.Roots[folder.Root]; !ok || !validWatchPath(folder.Path) {
 			return errors.New("invalid ingest scan folder")

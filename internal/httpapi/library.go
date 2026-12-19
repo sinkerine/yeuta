@@ -123,6 +123,9 @@ func folderRequest(r *http.Request) (api.ListLibraryFoldersRequest, error) {
 	if !q.Has("root") && !q.Has("path") && !q.Has("recursive") {
 		return api.ListLibraryFoldersRequest{}, nil
 	}
+	if !q.Has("path") {
+		return api.ListLibraryFoldersRequest{}, api.Error{Code: api.InvalidArgument, Message: "folder.path is required; use an empty string for the root"}
+	}
 	ref := api.FolderRef{Root: q.Get("root"), Path: q.Get("path")}
 	if q.Has("recursive") {
 		value, err := strconv.ParseBool(q.Get("recursive"))

@@ -55,12 +55,18 @@ type FolderRef struct {
 }
 
 func (f *FolderRef) UnmarshalJSON(data []byte) error {
-	type wireFolderRef FolderRef
-	var value wireFolderRef
+	var value struct {
+		Root      string  `json:"root"`
+		Path      *string `json:"path"`
+		Recursive bool    `json:"recursive,omitempty"`
+	}
 	if err := json.Unmarshal(data, &value, json.RejectUnknownMembers(true)); err != nil {
 		return err
 	}
-	*f = FolderRef(value)
+	if value.Path == nil {
+		return fmt.Errorf("folder.path is required; use an empty string for the root")
+	}
+	*f = FolderRef{Root: value.Root, Path: *value.Path, Recursive: value.Recursive}
 	return nil
 }
 

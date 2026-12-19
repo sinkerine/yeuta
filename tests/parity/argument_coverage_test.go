@@ -17,56 +17,7 @@ func TestRequestArgumentCoverage(t *testing.T) {
 		seedArgumentActions(t, side.f)
 		seedArgumentPhotos(t, side.f, side.source, side.id)
 	}
-	filter := object(t, `{"version":1,"source":{"folder":{"root":"photos","path":"trip","recursive":true}},"text":{"query":"match","in":["file_name"]},"rating":{"op":"gte","value":2},"flag":["pick"],"color_label":["blue"],"edited":true,"captured":{"from":"2026-04-03","to":"2026-04-03"},"camera":["Aster"],"lens":["Prime"],"iso":{"min":200,"max":400},"aperture":{"min":2,"max":4},"shutter_seconds":{"min":0.001,"max":0.008},"focal_mm":{"min":45,"max":70},"orientation":["landscape"],"tag":["Wanted"],"location":{"on":["portable"],"not_on":["archive"]}}`)
-	cases := actionCases()
-	add := func(tool, variant string, args map[string]any, preview bool) {
-		cases = append(cases, argumentCase{tool: tool, variant: variant, body: string(encoded(t, args)), preview: preview})
-	}
-	// Supply the rich filter through every request that can carry it, not just search.
-	add("search_photos", "", map[string]any{"filter": filter, "sort": map[string]any{"by": "rating", "desc": true}, "offset": 1, "limit": 1}, false)
-	add("search_photos", "", map[string]any{"filter": filter, "sort": map[string]any{"by": "rating", "desc": true}, "limit": 1}, false)
-	collectionFilter := object(t, string(encoded(t, filter)))
-	collectionFilter["source"] = map[string]any{"collection_id": 2}
-	add("search_photos", "", map[string]any{"filter": collectionFilter, "sort": map[string]any{"by": "custom"}, "limit": 2}, false)
-	for _, field := range []string{"flag", "rating"} {
-		add("get_filter_values", "", map[string]any{"filter": filter, "field": field}, false)
-		add("get_filter_values", "", map[string]any{"filter": collectionFilter, "field": field}, false)
-	}
-	for _, saved := range []map[string]any{filter, collectionFilter} {
-		add("update_collection", "create/smart", map[string]any{"action": "create", "kind": "smart", "name": "Match selection", "filter": saved}, false)
-	}
-	targetFilter := object(t, string(encoded(t, filter)))
-	delete(targetFilter, "source")
-	for _, tc := range []struct{ tool, variant, body string }{
-		{"update_photos", "", `{"rating":5,"flag":"reject","color_label":"purple","add_tags":["Road"],"remove_tags":["Town"]}`},
-		{"set_lens_profile", "", `{"profile_id":"new-lens"}`},
-		{"update_collection", "add", `{"action":"add","collection_id":2,"base_revision":3}`},
-	} {
-		args := object(t, tc.body)
-		if tc.tool != "update_collection" {
-			args["target"] = map[string]any{"photo_ids": []int{2}}
-			add(tc.tool, tc.variant, args, false)
-		}
-		args["offset"] = 1
-		target := map[string]any{"folder": map[string]any{"root": "photos", "path": "trip", "recursive": true}, "filter": targetFilter}
-		args["target"] = target
-		add(tc.tool, tc.variant, args, true)
-		target["max_photos"] = 1
-		add(tc.tool, tc.variant, args, true)
-	}
-	cases = append(cases, []argumentCase{
-		{tool: "update_collection", variant: "remove", body: `{"action":"remove","collection_id":2,"base_revision":3,"photo_ids":[2,3],"offset":1}`, preview: true},
-		{tool: "get_photo", body: `{"photo_id":2}`}, {tool: "get_thumbnail", body: `{"photo_id":2}`},
-		{tool: "list_tags", body: `{}`}, {tool: "list_collections", body: `{}`},
-		{tool: "list_operations", body: `{"before_id":3,"limit":1}`},
-		{tool: "undo_operation", variant: "undo", body: `{"id":1,"redo":false}`},
-		{tool: "undo_operation", variant: "redo", body: `{"id":2,"redo":true}`},
-		{tool: "create_upload", body: `{"file_name":"parity-original.arw"}`},
-		{tool: "list_library_folders", body: `{"folder":{"root":"photos","path":"trip","recursive":true}}`},
-		{tool: "list_equipment", body: `{}`}, {tool: "reload_equipment", body: `{}`},
-		{tool: "list_jobs", body: `{"state":"running"}`}, {tool: "get_job", body: `{"job_id":3,"offset":500}`},
-		{tool: "cancel_job", body: `{"job_id":2}`},
-	}...)
+	cases := phaseOneArgumentCases(t)
 	list, err := mcpSide.session.ListTools(t.Context(), nil)
 	must(t, err)
 	seen := map[string]map[string]bool{}
@@ -195,4 +146,59 @@ func seedArgumentPhotos(t *testing.T, f fixture, source, clientID string) {
 	_, err = f.pool.Exec(t.Context(), `INSERT INTO operation_items(operation_id,photo_id,before,after,result) VALUES
  (1,2,'{"rating":2}','{"rating":4}','applied'),(2,3,'{"rating":1}','{"rating":5}','applied')`)
 	must(t, err)
+}
+
+func phaseOneArgumentCases(t *testing.T) []argumentCase {
+	t.Helper()
+	filter := object(t, `{"version":1,"source":{"folder":{"root":"photos","path":"trip","recursive":true}},"text":{"query":"match","in":["file_name"]},"rating":{"op":"gte","value":2},"flag":["pick"],"color_label":["blue"],"edited":true,"captured":{"from":"2026-04-03","to":"2026-04-03"},"camera":["Aster"],"lens":["Prime"],"iso":{"min":200,"max":400},"aperture":{"min":2,"max":4},"shutter_seconds":{"min":0.001,"max":0.008},"focal_mm":{"min":45,"max":70},"orientation":["landscape"],"tag":["Wanted"],"location":{"on":["portable"],"not_on":["archive"]}}`)
+	cases := actionCases()
+	add := func(tool, variant string, args map[string]any, preview bool) {
+		cases = append(cases, argumentCase{tool: tool, variant: variant, body: string(encoded(t, args)), preview: preview})
+	}
+	// Supply the rich filter through every request that can carry it, not just search.
+	add("search_photos", "", map[string]any{"filter": filter, "sort": map[string]any{"by": "rating", "desc": true}, "offset": 1, "limit": 1}, false)
+	add("search_photos", "", map[string]any{"filter": filter, "sort": map[string]any{"by": "rating", "desc": true}, "limit": 1}, false)
+	collectionFilter := object(t, string(encoded(t, filter)))
+	collectionFilter["source"] = map[string]any{"collection_id": 2}
+	add("search_photos", "", map[string]any{"filter": collectionFilter, "sort": map[string]any{"by": "custom"}, "limit": 2}, false)
+	for _, field := range []string{"flag", "rating"} {
+		add("get_filter_values", "", map[string]any{"filter": filter, "field": field}, false)
+		add("get_filter_values", "", map[string]any{"filter": collectionFilter, "field": field}, false)
+	}
+	for _, saved := range []map[string]any{filter, collectionFilter} {
+		add("update_collection", "create/smart", map[string]any{"action": "create", "kind": "smart", "name": "Match selection", "filter": saved}, false)
+	}
+	targetFilter := object(t, string(encoded(t, filter)))
+	delete(targetFilter, "source")
+	for _, tc := range []struct{ tool, variant, body string }{
+		{"update_photos", "", `{"rating":5,"flag":"reject","color_label":"purple","add_tags":["Road"],"remove_tags":["Town"]}`},
+		{"set_lens_profile", "", `{"profile_id":"new-lens"}`},
+		{"update_collection", "add", `{"action":"add","collection_id":2,"base_revision":3}`},
+	} {
+		args := object(t, tc.body)
+		if tc.tool != "update_collection" {
+			args["target"] = map[string]any{"photo_ids": []int{2}}
+			add(tc.tool, tc.variant, args, false)
+		}
+		args["offset"] = 1
+		target := map[string]any{"folder": map[string]any{"root": "photos", "path": "trip", "recursive": true}, "filter": targetFilter}
+		args["target"] = target
+		add(tc.tool, tc.variant, args, true)
+		target["max_photos"] = 1
+		add(tc.tool, tc.variant, args, true)
+	}
+	cases = append(cases, []argumentCase{
+		{tool: "update_collection", variant: "remove", body: `{"action":"remove","collection_id":2,"base_revision":3,"photo_ids":[2,3],"offset":1}`, preview: true},
+		{tool: "get_photo", body: `{"photo_id":2}`}, {tool: "get_thumbnail", body: `{"photo_id":2}`},
+		{tool: "list_tags", body: `{}`}, {tool: "list_collections", body: `{}`},
+		{tool: "list_operations", body: `{"before_id":3,"limit":1}`},
+		{tool: "undo_operation", variant: "undo", body: `{"id":1,"redo":false}`},
+		{tool: "undo_operation", variant: "redo", body: `{"id":2,"redo":true}`},
+		{tool: "create_upload", body: `{"file_name":"parity-original.arw"}`},
+		{tool: "list_library_folders", body: `{"folder":{"root":"photos","path":"trip","recursive":true}}`},
+		{tool: "list_equipment", body: `{}`}, {tool: "reload_equipment", body: `{}`},
+		{tool: "list_jobs", body: `{"state":"running"}`}, {tool: "get_job", body: `{"job_id":3,"offset":500}`},
+		{tool: "cancel_job", body: `{"job_id":2}`},
+	}...)
+	return cases
 }

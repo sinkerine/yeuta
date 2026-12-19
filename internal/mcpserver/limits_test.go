@@ -167,9 +167,12 @@ func TestTargetLimitsAndJobPages(t *testing.T) {
 	args["target"] = api.Target{Folder: &api.FolderRef{Root: "photos", Path: "large"}, MaxPhotos: new(17)}
 	smaller := api.ErrorResponse{Error: api.Error{Code: api.TooMany, Message: "target exceeds the limit of 17 photos", Details: map[string]int{"count": 1001}}}
 	f.call(t, "update_photos", args, smaller, true)
-	for _, limit := range []int{api.MinFolderTargetPhotos - 1, api.MaxFolderTargetPhotos + 1} {
-		args["target"] = api.Target{Folder: &api.FolderRef{Root: "photos", Path: "large"}, MaxPhotos: &limit}
-		f.call(t, "update_photos", args, api.ErrorResponse{Error: api.Error{Code: api.InvalidArgument, Message: "max_photos must be between 1 and 10000"}}, true)
+	for _, bound := range []struct {
+		limit int
+		rule  string
+	}{{api.MinFolderTargetPhotos - 1, "minimum"}, {api.MaxFolderTargetPhotos + 1, "maximum"}} {
+		args["target"] = api.Target{Folder: &api.FolderRef{Root: "photos", Path: "large"}, MaxPhotos: &bound.limit}
+		f.call(t, "update_photos", args, api.ErrorResponse{Error: api.Error{Code: api.InvalidArgument, Message: "/properties/target/properties/max_photos: violates schema rule " + bound.rule}}, true)
 	}
 	var ops int
 	requireNoError(t, f.pool.QueryRow(t.Context(), `SELECT count(*) FROM operations`).Scan(&ops))

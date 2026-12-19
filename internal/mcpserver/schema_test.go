@@ -127,13 +127,14 @@ func TestPublishedToolSchemas(t *testing.T) {
 		{"set_lens_profile", "target.max_photos", api.MinFolderTargetPhotos, api.MaxFolderTargetPhotos, api.DefaultFolderTargetPhotos},
 		{"update_collection", "target.max_photos", api.MinFolderTargetPhotos, api.MaxFolderTargetPhotos, api.DefaultFolderTargetPhotos},
 	} {
-		assert(test.tool, test.path, "type", []string{"null", "integer"})
+		assert(test.tool, test.path, "type", "integer")
 		assert(test.tool, test.path, "minimum", test.min)
 		assert(test.tool, test.path, "maximum", test.max)
 		assert(test.tool, test.path, "default", test.fallback)
 	}
 	for _, tool := range []string{"update_photos", "set_lens_profile", "update_collection"} {
-		assert(tool, "target.photo_ids", "maxItems", api.MaxExplicitTargetPhotos)
+		assert(tool, "target.photo_ids", "maxItems", nil)
+		assert(tool, "target.photo_ids", "description", fmt.Sprintf("At most %d explicit photo IDs; larger targets return too_many.", api.MaxExplicitTargetPhotos))
 		assert(tool, "target.folder.recursive", "default", api.DefaultFolderRecursive)
 		assert(tool, "dry_run", "default", false)
 		assert(tool, "offset", "default", 0)
