@@ -23,9 +23,10 @@ type UploadTarget struct {
 // DroppedFile holds a platform streaming operation, never an in-memory copy.
 // The desktop adapter captures a path; the browser adapter captures a File.
 type DroppedFile struct {
-	Name string
-	Size int64
-	Put  func(context.Context, string) (api.UploadResult, error)
+	Name     string
+	Size     int64
+	Validate func() error
+	Put      func(context.Context, string) (api.UploadResult, error)
 }
 
 type FileDrops struct {
@@ -94,6 +95,8 @@ func Upload(model *Model, drops *FileDrops) {
 		size              int64
 		rows              []string
 		running           bool
+		canceled          bool
+		notSent           int
 	}
 	state := ui.NewSignalFunc(progress{}, func(progress, progress) bool { return false })
 	var cancel context.CancelFunc
@@ -131,6 +134,11 @@ func Upload(model *Model, drops *FileDrops) {
 		go func() {
 			defer stop()
 			for i, file := range files {
+				if ctx.Err() != nil {
+					current.canceled = true
+					current.notSent = len(files) - i
+					break
+				}
 				current.position, current.name, current.size = i+1, file.Name, file.Size
 				publish(current)
 				result, err := uploadPut(ctx, model.API(), file)
@@ -149,6 +157,11 @@ func Upload(model *Model, drops *FileDrops) {
 					}
 				}
 				current.rows = append(slices.Clone(current.rows), file.Name+": "+message)
+				if ctx.Err() != nil {
+					current.canceled = true
+					current.notSent = len(files) - (i + 1)
+					break
+				}
 				publish(current)
 			}
 			current.running = false
@@ -183,7 +196,11 @@ func Upload(model *Model, drops *FileDrops) {
 			})
 		} else {
 			ui.Row().Style(style.Gap(5), style.Wrap(true)).Children(func() {
-				ui.Text(fmt.Sprintf("Upload finished · %d files · %s", len(current.rows), current.destination))
+				if current.canceled {
+					ui.Text(fmt.Sprintf("Upload canceled · %d files not sent · %s", current.notSent, current.destination))
+				} else {
+					ui.Text(fmt.Sprintf("Upload finished · %d files · %s", len(current.rows), current.destination))
+				}
 				ui.Button("Dismiss upload results").OnClick(func() { state.Set(progress{}) })
 			})
 		}
@@ -207,6 +224,11 @@ func uploadPut(ctx context.Context, service API, file DroppedFile) (api.UploadRe
 	}
 	if file.Put == nil {
 		return api.UploadResult{}, fmt.Errorf("file is unavailable")
+	}
+	if file.Validate != nil {
+		if err := file.Validate(); err != nil {
+			return api.UploadResult{}, err
+		}
 	}
 	ticket, err := service.CreateUpload(ctx, api.CreateUploadRequest{FileName: file.Name})
 	if err != nil {

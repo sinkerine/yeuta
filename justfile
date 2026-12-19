@@ -20,6 +20,7 @@ check mode="full":
     CGO_ENABLED=0 go build ./cmd/yeutad ./cmd/yeuta ./cmd/yeuta-local
     CGO_ENABLED=0 GOOS=js GOARCH=wasm go build -o /dev/null ./cmd/yeuta
     CGO_ENABLED=1 go build -o /dev/null ./cmd/yeuta-worker
+    go run ./packaging/notices -check THIRD_PARTY_NOTICES.txt
 
 fixtures:
     git lfs pull --include='tests/fixtures/files/**' --exclude=''

@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/sinkerine/yeuta/api"
 	"github.com/sinkerine/yeuta/internal/catalog"
+	"github.com/sinkerine/yeuta/internal/change"
 	"github.com/sinkerine/yeuta/internal/equipment"
 	"github.com/sinkerine/yeuta/internal/host"
 )
@@ -60,6 +61,9 @@ func (l *Library) ReloadEquipment(ctx context.Context, req api.ReloadEquipmentRe
 				return api.ReloadEquipmentResult{}, err
 			}
 			if _, err = catalog.RematchEquipmentTx(ctx, tx, candidate); err != nil {
+				return api.ReloadEquipmentResult{}, err
+			}
+			if err = change.Record(ctx, tx, api.ChangeEvent{Kind: api.ChangeEquipment, IDs: []int64{}, ClientID: req.ClientID}); err != nil {
 				return api.ReloadEquipmentResult{}, err
 			}
 			return candidate.List(), nil

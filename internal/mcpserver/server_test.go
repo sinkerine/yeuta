@@ -276,3 +276,38 @@ func TestUploadBaseUsesAllowedOriginForValidatedHost(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// Mutation MCP-02: skip rejecting blank whitespace-only client_name in MCP tool calls.
+func TestAddToolRejectsWhitespaceClientNameBeforeHandler(t *testing.T) {
+	called := false
+	server := newServer()
+	addTool(server, "write_probe", "Probe write validation.", write, func(_ context.Context, req struct {
+		ClientName string `json:"client_name"`
+	}) (any, error) {
+		called = true
+		return map[string]string{"client_name": req.ClientName}, nil
+	})
+	httpSrv := httptest.NewServer(streamable(server))
+	t.Cleanup(httpSrv.Close)
+
+	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	session, err := client.Connect(t.Context(), &mcp.StreamableClientTransport{Endpoint: httpSrv.URL, HTTPClient: httpSrv.Client()}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = session.Close() })
+
+	res, err := session.CallTool(t.Context(), &mcp.CallToolParams{
+		Name:      "write_probe",
+		Arguments: map[string]any{"client_name": "   \t  "},
+	})
+	if err != nil {
+		t.Fatalf("CallTool transport err: %v", err)
+	}
+	if !res.IsError || called {
+		t.Fatalf("whitespace client_name: isError=%v called=%v structured=%+v", res.IsError, called, res.StructuredContent)
+	}
+	if got := wireJSON(t, res.StructuredContent); !strings.Contains(got, `"code":"invalid_argument"`) {
+		t.Fatalf("unexpected error payload: %s", got)
+	}
+}

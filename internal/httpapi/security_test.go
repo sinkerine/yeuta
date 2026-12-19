@@ -95,7 +95,7 @@ func TestDecodeJSON(t *testing.T) {
 			var target struct {
 				Value int `json:"value"`
 			}
-			err := decodeJSON(httptest.NewRequest(http.MethodPost, "/", strings.NewReader(tc.body)), &target)
+			err := decodeJSON(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/", strings.NewReader(tc.body)), &target)
 			if tc.ok {
 				if err != nil || target.Value != 3 {
 					t.Fatalf("decoded %+v, %v; want value 3", target, err)
@@ -116,7 +116,7 @@ func TestWriteError(t *testing.T) {
 		api.ForbiddenOrigin: http.StatusForbidden,
 		api.NotFound:        http.StatusNotFound,
 		api.Conflict:        http.StatusConflict,
-		api.Unavailable:     http.StatusServiceUnavailable,
+		api.Unavailable:     http.StatusConflict,
 		api.TooMany:         http.StatusRequestEntityTooLarge,
 		api.StorageFull:     http.StatusInsufficientStorage,
 	} {
@@ -189,5 +189,28 @@ func TestServerStreamsAndShutdown(t *testing.T) {
 	}
 	if err := <-served; !errors.Is(err, http.ErrServerClosed) {
 		t.Fatalf("Serve = %v; want http.ErrServerClosed", err)
+	}
+}
+
+// Mutation API-02: remove explicit rejection of opaque "null" Origin.
+func TestOpaqueNullOriginRejectedEvenWhenAllowlisted(t *testing.T) {
+	called := false
+	server := NewServer("", []string{"localhost:8484"}, []string{"null", "https://localhost:8484"}, func(mux *http.ServeMux) {
+		mux.HandleFunc("GET /probe", func(w http.ResponseWriter, _ *http.Request) {
+			called = true
+			w.WriteHeader(http.StatusOK)
+		})
+	})
+	req := httptest.NewRequest(http.MethodGet, "http://localhost:8484/probe", nil)
+	req.Host = "localhost:8484"
+	req.Header.Set("Origin", "null")
+	rec := httptest.NewRecorder()
+	server.ServeHTTP(rec, req)
+	var body api.ErrorResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode error response: %v (body=%q)", err, rec.Body.String())
+	}
+	if rec.Code != http.StatusForbidden || body.Error.Code != api.ForbiddenOrigin || called {
+		t.Fatalf("Origin: null with null allowlisted: status=%d code=%s called=%v, want 403 forbidden_origin called=false", rec.Code, body.Error.Code, called)
 	}
 }

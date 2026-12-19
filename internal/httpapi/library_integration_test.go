@@ -188,7 +188,7 @@ func TestLibraryJobValues(t *testing.T) {
 			assertJob(t, got[0], queued)
 			var notFound api.Error
 			if entry == "app" {
-				_, err := f.app.CancelJob(ctx, api.CancelJobRequest{JobID: 99})
+				_, err := f.app.CancelJob(ctx, api.CancelJobRequest{WriteRequest: api.WriteRequest{ClientName: "test"}, JobID: 99})
 				if !errors.As(err, &notFound) {
 					t.Fatalf("unknown cancellation error: %v", err)
 				}

@@ -46,6 +46,9 @@ func changeUUID(req api.WriteRequest) (id pgtype.UUID, err error) {
 	if err = req.ValidateClientID(); err != nil {
 		return
 	}
+	if strings.ContainsRune(req.ClientName, 0) {
+		return id, invalid("client_name must not contain NUL")
+	}
 	if req.ChangeID != "" && id.Scan(req.ChangeID) != nil {
 		err = invalid("change_id must be a UUID")
 	}
@@ -106,6 +109,9 @@ func saveChange(ctx context.Context, tx pgx.Tx, id pgtype.UUID, request []byte, 
 // same transaction as the mutation. The caller owns any in-memory publication.
 // Callers with parameters beyond WriteRequest pass the full request as body.
 func applyChange[T any](ctx context.Context, pool *pgxpool.Pool, req api.WriteRequest, apply func(pgx.Tx) (T, error), body ...any) (result T, err error) {
+	if err := req.ValidateWrite(); err != nil {
+		return result, err
+	}
 	id, err := changeUUID(req)
 	if err != nil {
 		return result, err
@@ -261,13 +267,22 @@ func (l *Library) RecordOperation(ctx context.Context, req api.WriteRequest, sou
 func validateOperationSource(req api.WriteRequest, source string) error {
 	switch source {
 	case "system":
+		if err := req.ValidateClientID(); err != nil {
+			return err
+		}
+		if strings.ContainsRune(req.ClientName, 0) {
+			return invalid("client_name must not contain NUL")
+		}
 	case "web", "desktop":
+		if err := req.ValidateWrite(); err != nil {
+			return err
+		}
 		if req.ClientID == "" {
 			return invalid("client_id is required for UI operations")
 		}
 	case "mcp":
-		if strings.TrimSpace(req.ClientName) == "" {
-			return invalid("client_name is required for MCP operations")
+		if err := req.ValidateWrite(); err != nil {
+			return err
 		}
 	default:
 		return invalid("invalid operation source")
@@ -661,7 +676,7 @@ func (l *Library) ListOperations(ctx context.Context, beforeID int64, limit int)
 	}
 	rows, err := l.pool.Query(ctx, `SELECT id,type,source,coalesce(client_id,'') AS client_id,coalesce(client_name,'') AS client_name,state,created_at,
  (SELECT count(*) FROM operation_items WHERE operation_id=operations.id)
- FROM operations WHERE ($1=0 OR id<$1) ORDER BY id DESC LIMIT $2`, beforeID, limit)
+ FROM operations WHERE ($1::bigint=0 OR id<$1::bigint) ORDER BY id DESC LIMIT $2`, beforeID, limit)
 	if err != nil {
 		return nil, err
 	}

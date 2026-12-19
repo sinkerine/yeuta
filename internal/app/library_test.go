@@ -104,7 +104,7 @@ func TestLibraryUseCases(t *testing.T) {
 	if len(folders.Folders) != 2 || folders.Folders[0].PhotoCount != 1 || folders.Folders[1].PhotoCount != 1 {
 		t.Fatalf("folders: %+v", folders)
 	}
-	req := api.UpdateLibraryFolderRequest{WriteRequest: api.WriteRequest{ChangeID: "7e2897c3-0000-4000-a000-000000000001"}, Folder: api.FolderRef{Root: "r", Path: "sub"}, Action: "watch"}
+	req := api.UpdateLibraryFolderRequest{WriteRequest: api.WriteRequest{ClientName: "test", ChangeID: "7e2897c3-0000-4000-a000-000000000001"}, Folder: api.FolderRef{Root: "r", Path: "sub"}, Action: "watch"}
 	first, err := app.UpdateLibraryFolder(ctx, req)
 	must(err)
 	if !first.Folder.Watched {
@@ -152,9 +152,9 @@ func TestLibraryUseCases(t *testing.T) {
 	}
 	_, err = app.GetJob(ctx, api.GetJobRequest{JobID: firstJobID})
 	must(err)
-	_, err = app.CancelJob(ctx, api.CancelJobRequest{JobID: *rescan.JobID})
+	_, err = app.CancelJob(ctx, api.CancelJobRequest{WriteRequest: api.WriteRequest{ClientName: "test"}, JobID: *rescan.JobID})
 	must(err)
-	cancel := api.CancelJobRequest{WriteRequest: api.WriteRequest{ChangeID: "7e2897c3-0000-4000-a000-000000000022"}, JobID: firstJobID}
+	cancel := api.CancelJobRequest{WriteRequest: api.WriteRequest{ClientName: "test", ChangeID: "7e2897c3-0000-4000-a000-000000000022"}, JobID: firstJobID}
 	sameCancel, err := app.CancelJob(ctx, cancel)
 	must(err)
 	if sameCancel.ID != firstJobID || sameCancel.State != api.JobCancelled {
@@ -179,18 +179,18 @@ func TestLibraryUseCases(t *testing.T) {
 	must(os.WriteFile(profile, []byte("id = \"example\"\nversion = 1\nenabled = true\nraw_extensions = [\"arw\"]\n[match]\nmake = \"SONY\"\nmodel = \"X1\"\n"), 0600))
 	_, err = pool.Exec(ctx, `UPDATE photos SET camera_model='X1' WHERE id=$1`, id)
 	must(err)
-	reloaded, err := app.ReloadEquipment(ctx, api.ReloadEquipmentRequest{ChangeID: "7e2897c3-0000-4000-a000-000000000003"})
+	reloaded, err := app.ReloadEquipment(ctx, api.ReloadEquipmentRequest{ClientName: "test", ChangeID: "7e2897c3-0000-4000-a000-000000000003"})
 	must(err)
 	if len(reloaded.Profiles) != 1 || len(reloaded.Errors) != 0 {
 		t.Fatal(reloaded)
 	}
 	must(os.WriteFile(profile, []byte("broken profile"), 0600))
-	replayProfiles, err := app.ReloadEquipment(ctx, api.ReloadEquipmentRequest{ChangeID: "7e2897c3-0000-4000-a000-000000000003"})
+	replayProfiles, err := app.ReloadEquipment(ctx, api.ReloadEquipmentRequest{ClientName: "test", ChangeID: "7e2897c3-0000-4000-a000-000000000003"})
 	must(err)
 	if len(replayProfiles.Errors) != 0 {
 		t.Fatal(replayProfiles)
 	}
-	invalidProfiles, err := app.ReloadEquipment(ctx, api.ReloadEquipmentRequest{})
+	invalidProfiles, err := app.ReloadEquipment(ctx, api.ReloadEquipmentRequest{ClientName: "test"})
 	must(err)
 	if len(invalidProfiles.Profiles) != 1 || len(invalidProfiles.Errors) != 1 {
 		t.Fatal(invalidProfiles)

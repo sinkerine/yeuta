@@ -7,6 +7,7 @@ Each row is one use case in `internal/app`. UI (through HTTP) and agents (throug
 | 1 | `search_photos` | `POST /photos/search` | Filter, sort, page |
 | 1 | `get_filter_values` | `POST /photos/facets` | Remaining values with counts |
 | 1 | `get_photo` | `GET /photos/{id}` | Metadata, files and the computers they are on, revisions |
+| 1 | `get_photo_summaries` | `POST /photos/summaries` | Lightweight grid summaries for requested photo IDs |
 | 1 | `get_thumbnail` | `GET /photos/{id}/thumbnail` | Embedded preview image |
 | 1 | `update_photos` | `POST /photos/update` | Rating, flag, label, tags. Takes a target |
 | 1 | `set_lens_profile` | `POST /photos/lens-profile` | Override or clear. Takes a target |
@@ -121,4 +122,4 @@ data: {"kind":"photo","ids":[12,13],"fields":["rating"],"client_id":"…"}
 
 ## MCP
 
-Streamable HTTP at `/mcp`, stateless. Tool schemas state units, ranges and defaults. Read tools set `readOnlyHint`; `delete_photo_files` and `empty_trash` set `destructiveHint`. Preview images are JPEG, at most 2048 px on the long edge (default 1024).
+Streamable HTTP at `/mcp`, stateless. Tool schemas state units, ranges and defaults. Read tools set `readOnlyHint`. Phase 1 write tools that overwrite or remove existing values (`update_photos`, `set_lens_profile`, `update_tag`, `update_collection`, `undo_operation`, `update_library_folder`, `reload_equipment`, `cancel_job`) set `destructiveHint`; `create_upload` is additive and sets `destructiveHint` to `false`. Phase 3 `delete_photo_files` and `empty_trash` also set `destructiveHint`. Preview images are JPEG, at most 2048 px on the long edge (default 1024).

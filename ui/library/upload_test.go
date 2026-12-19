@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -188,10 +189,15 @@ func TestUploadKeepsServerRefusalSeparateFromInterruptedConnection(t *testing.T)
 
 type uploadMountedAPI struct {
 	API
-	added map[int64][]int64
+	mu      sync.Mutex
+	created []string
+	added   map[int64][]int64
 }
 
 func (a *uploadMountedAPI) CreateUpload(_ context.Context, r api.CreateUploadRequest) (api.CreateUploadResult, error) {
+	a.mu.Lock()
+	a.created = append(a.created, r.FileName)
+	a.mu.Unlock()
 	return api.CreateUploadResult{UploadURL: "/ticket/" + r.FileName}, nil
 }
 
@@ -263,6 +269,13 @@ func TestUploadMountedCancelShowsExactCancelFeedback(t *testing.T) {
 	started := make(chan struct{})
 	if !drops.Deliver(ui.Point{X: 50, Y: 40}, []DroppedFile{
 		{
+			Name: "done.arw",
+			Size: 1024,
+			Put: func(_ context.Context, _ string) (api.UploadResult, error) {
+				return api.UploadResult{PhotoID: 47}, nil
+			},
+		},
+		{
 			Name: "slow.arw",
 			Size: 4096,
 			Put: func(ctx context.Context, _ string) (api.UploadResult, error) {
@@ -272,10 +285,18 @@ func TestUploadMountedCancelShowsExactCancelFeedback(t *testing.T) {
 			},
 		},
 		{
-			Name: "next.arw",
+			Name: "next1.arw",
 			Size: 4096,
 			Put: func(context.Context, string) (api.UploadResult, error) {
-				t.Error("canceled batch started second file")
+				t.Error("canceled batch started third file")
+				return api.UploadResult{}, nil
+			},
+		},
+		{
+			Name: "next2.arw",
+			Size: 4096,
+			Put: func(context.Context, string) (api.UploadResult, error) {
+				t.Error("canceled batch started fourth file")
 				return api.UploadResult{}, nil
 			},
 		},
@@ -288,16 +309,91 @@ func TestUploadMountedCancelShowsExactCancelFeedback(t *testing.T) {
 		t.Fatal("upload did not start")
 	}
 	view.Frame()
-	detailsTestWait(t, view, queue, "Uploading to library · 1/2 · slow.arw (4096 bytes)")
+	detailsTestWait(t, view, queue, "Uploading to library · 2/4 · slow.arw (4096 bytes)")
 	if err := view.Click("Cancel uploads"); err != nil {
 		t.Fatalf("click Cancel uploads: %v; texts=%q", err, view.Texts())
 	}
 	view.Frame()
-	detailsTestWait(t, view, queue, "Upload finished · 2 files · library")
-	if !view.HasExactText("slow.arw: canceled") || !view.HasExactText("next.arw: canceled") {
-		t.Fatalf("missing exact canceled rows: %q", view.Texts())
+	detailsTestWait(t, view, queue, "Upload canceled · 2 files not sent · library")
+	if view.HasText("Upload finished") {
+		t.Fatalf("canceled upload reported as Upload finished: %q", view.Texts())
+	}
+	if !view.HasExactText("done.arw: cataloged") {
+		t.Fatalf("finished file before cancel lost its result line: %q", view.Texts())
+	}
+	if !view.HasExactText("slow.arw: canceled") {
+		t.Fatalf("missing in-flight canceled row: %q", view.Texts())
+	}
+	if view.HasText("next1.arw") || view.HasText("next2.arw") {
+		t.Fatalf("canceled loop still walked remaining files: %q", view.Texts())
 	}
 	if view.HasText("transfer failed") {
 		t.Fatalf("canceled upload reported as transfer failed: %q", view.Texts())
+	}
+	service.mu.Lock()
+	created := slices.Clone(service.created)
+	service.mu.Unlock()
+	if !slices.Equal(created, []string{"done.arw", "slow.arw"}) {
+		t.Fatalf("CreateUpload called for %v, want [done.arw slow.arw]", created)
+	}
+}
+
+// Mutation UIL-06: allow starting a concurrent drop upload while one is already running.
+func TestUploadRefusesConcurrentDropWhileRunning(t *testing.T) {
+	service := &uploadMountedAPI{added: make(map[int64][]int64)}
+	queue := make(chan func(), 32)
+	model := NewModel(t.Context(), service, func(fn func()) { queue <- fn })
+	drops := new(FileDrops)
+	view := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			target := ui.Box().Style(style.Width(200), style.Height(80))
+			drops.Register(target, UploadTarget{})
+			Upload(model, drops)
+		})
+	}, 600, 300)
+	defer view.Close()
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	if !drops.Deliver(ui.Point{X: 50, Y: 40}, []DroppedFile{
+		{
+			Name: "first.arw",
+			Size: 1024,
+			Put: func(ctx context.Context, _ string) (api.UploadResult, error) {
+				close(started)
+				select {
+				case <-release:
+					return api.UploadResult{PhotoID: 10}, nil
+				case <-ctx.Done():
+					return api.UploadResult{}, ctx.Err()
+				}
+			},
+		},
+	}) {
+		t.Fatal("first drop refused")
+	}
+	<-started
+	view.Frame()
+
+	secondStarted := false
+	drops.Deliver(ui.Point{X: 50, Y: 40}, []DroppedFile{
+		{
+			Name: "second.arw",
+			Size: 2048,
+			Put: func(context.Context, string) (api.UploadResult, error) {
+				secondStarted = true
+				return api.UploadResult{PhotoID: 11}, nil
+			},
+		},
+	})
+	view.Frame()
+	if !view.HasExactText("Finish or cancel the current drop before dropping more files.") {
+		t.Fatalf("missing busy-drop refusal notice in %q", view.Texts())
+	}
+
+	close(release)
+	detailsTestWait(t, view, queue, "Upload finished · 1 files · library")
+	if secondStarted {
+		t.Fatal("concurrent second drop started while first upload was running")
 	}
 }

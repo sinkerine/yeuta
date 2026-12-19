@@ -218,3 +218,54 @@ func TestFilesStaleAndScope(t *testing.T) {
 		t.Fatalf("remote availability: %v %#v", err, unavailable.Details)
 	}
 }
+
+// Mutations CAT-09 (MarkMissing deletes photo_files row instead of marking available=false)
+// and CAT-10 (HasOtherAvailableOriginal omits f.available check).
+func TestMarkMissingPreservesOfflineRowAndHasOtherAvailableOriginal(t *testing.T) {
+	ctx, pool, files, _, _, _ := setupFiles(t)
+	stamp := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	hash := [32]byte{9, 8, 7}
+	firstObs := host.Observation{
+		Key:         host.FileKey{Root: "incoming", RelPath: "offline-copy.arw"},
+		Size:        64,
+		MTime:       stamp,
+		QuickKey:    [32]byte{1, 2, 3},
+		ContentHash: &hash,
+	}
+	first, err := files.ObserveFile(ctx, firstObs)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := files.MarkMissing(ctx, first.File); err != nil {
+		t.Fatal(err)
+	}
+
+	// CAT-09: row must remain in photo_files with available = false.
+	var rowCount int
+	var available bool
+	if err := pool.QueryRow(ctx, `SELECT count(*), coalesce(bool_or(available), false) FROM photo_files WHERE id=$1`, first.File.ID).Scan(&rowCount, &available); err != nil {
+		t.Fatal(err)
+	}
+	if rowCount != 1 || available {
+		t.Fatalf("after MarkMissing: count=%d available=%v, want count=1 available=false", rowCount, available)
+	}
+
+	// CAT-10: observing a second copy while the first copy is offline must report HasOtherAvailableOriginal == false.
+	secondObs := firstObs
+	secondObs.Key = host.FileKey{Root: "incoming", RelPath: "reupload-copy.arw"}
+	second, err := files.ObserveFile(ctx, secondObs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.File.PhotoID != first.File.PhotoID {
+		t.Fatalf("second photo_id=%d, want %d", second.File.PhotoID, first.File.PhotoID)
+	}
+	hasOther, err := files.HasOtherAvailableOriginal(ctx, second.File.PhotoID, second.File.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasOther {
+		t.Fatal("HasOtherAvailableOriginal = true when only other copy is offline, want false")
+	}
+}

@@ -21,6 +21,21 @@ type batchOutcome struct {
 	result  api.BatchResult
 }
 
+func batchHasTarget(s State, folderMode bool) bool {
+	if folderMode && s.Filter.Source != nil && s.Filter.Source.Folder != nil {
+		return true
+	}
+	if !s.CanTargetSelection() {
+		return false
+	}
+	for _, selected := range s.Selection {
+		if selected {
+			return true
+		}
+	}
+	return false
+}
+
 func batchFolderTarget(folder api.FolderRef, filter api.Filter, narrow bool) api.Target {
 	limit := api.MaxFolderTargetPhotos
 	target := api.Target{Folder: &folder, MaxPhotos: &limit}
@@ -366,8 +381,7 @@ func Batch(model *Model) {
 		run(action, chosen, chosen.Folder != nil || len(chosen.PhotoIDs) > api.MaxExplicitTargetPhotos, state.QueryRevision, freeze)
 	}
 	disabled := func() bool {
-		chosen := target(model.State())
-		return busy.Get() || (chosen.Folder == nil && len(chosen.PhotoIDs) == 0)
+		return busy.Get() || !batchHasTarget(model.State(), folderMode.Get())
 	}
 	reverse := func(redo bool, operationID int64) {
 		if busy.Peek() {

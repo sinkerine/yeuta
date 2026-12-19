@@ -18,7 +18,7 @@ import (
 
 func RegisterLibrary(mux *http.ServeMux, library *app.Library) {
 	registerUseCase(mux, "POST /api/v1/photos/summaries", jsonRequest[api.GetPhotoSummariesRequest], library.GetPhotoSummaries)
-	registerUseCase(mux, "GET /api/v1/photos/{id}", photoRequest, library.GetPhoto)
+	registerUseCase(mux, "GET /api/v1/photos/{id}", func(_ http.ResponseWriter, r *http.Request) (api.GetPhotoRequest, error) { return photoRequest(r) }, library.GetPhoto)
 	mux.HandleFunc("GET /api/v1/photos/{id}/thumbnail", func(w http.ResponseWriter, r *http.Request) {
 		req, err := photoRequest(r)
 		if err != nil {
@@ -36,11 +36,15 @@ func RegisterLibrary(mux *http.ServeMux, library *app.Library) {
 		w.Header().Set("ETag", fmt.Sprintf(`"%x"`, sha256.Sum256(result.Data)))
 		http.ServeContent(w, r, "thumbnail.jpg", time.Time{}, bytes.NewReader(result.Data))
 	})
-	registerUseCase(mux, "GET /api/v1/folders", folderRequest, library.ListLibraryFolders)
+	registerUseCase(mux, "GET /api/v1/folders", func(_ http.ResponseWriter, r *http.Request) (api.ListLibraryFoldersRequest, error) {
+		return folderRequest(r)
+	}, library.ListLibraryFolders)
 	registerUseCase(mux, "POST /api/v1/folders/update", jsonRequest[api.UpdateLibraryFolderRequest], library.UpdateLibraryFolder)
-	registerUseCase(mux, "GET /api/v1/equipment", func(*http.Request) (api.ListEquipmentRequest, error) { return api.ListEquipmentRequest{}, nil }, library.ListEquipment)
+	registerUseCase(mux, "GET /api/v1/equipment", func(http.ResponseWriter, *http.Request) (api.ListEquipmentRequest, error) {
+		return api.ListEquipmentRequest{}, nil
+	}, library.ListEquipment)
 	registerUseCase(mux, "POST /api/v1/equipment/reload", jsonRequest[api.ReloadEquipmentRequest], library.ReloadEquipment)
-	registerUseCase(mux, "GET /api/v1/jobs", func(r *http.Request) (api.ListJobsRequest, error) {
+	registerUseCase(mux, "GET /api/v1/jobs", func(_ http.ResponseWriter, r *http.Request) (api.ListJobsRequest, error) {
 		var req api.ListJobsRequest
 		if state := r.URL.Query().Get("state"); state != "" {
 			value := api.JobState(state)
@@ -48,7 +52,7 @@ func RegisterLibrary(mux *http.ServeMux, library *app.Library) {
 		}
 		return req, nil
 	}, library.ListJobs)
-	registerUseCase(mux, "GET /api/v1/jobs/{id}", func(r *http.Request) (api.GetJobRequest, error) {
+	registerUseCase(mux, "GET /api/v1/jobs/{id}", func(_ http.ResponseWriter, r *http.Request) (api.GetJobRequest, error) {
 		var req api.GetJobRequest
 		id, err := readID(r)
 		if err != nil {
@@ -63,19 +67,19 @@ func RegisterLibrary(mux *http.ServeMux, library *app.Library) {
 		}
 		return req, nil
 	}, library.GetJob)
-	registerUseCase(mux, "POST /api/v1/jobs/{id}/cancel", func(r *http.Request) (api.CancelJobRequest, error) {
+	registerUseCase(mux, "POST /api/v1/jobs/{id}/cancel", func(w http.ResponseWriter, r *http.Request) (api.CancelJobRequest, error) {
 		id, err := readID(r)
 		if err != nil {
 			return api.CancelJobRequest{}, err
 		}
-		req, err := jsonRequest[api.WriteRequest](r)
+		req, err := jsonRequest[api.WriteRequest](w, r)
 		return api.CancelJobRequest{WriteRequest: req, JobID: id}, err
 	}, library.CancelJob)
 }
 
-func registerUseCase[Request, Result any](mux *http.ServeMux, pattern string, decode func(*http.Request) (Request, error), run func(context.Context, Request) (Result, error)) {
+func registerUseCase[Request, Result any](mux *http.ServeMux, pattern string, decode func(http.ResponseWriter, *http.Request) (Request, error), run func(context.Context, Request) (Result, error)) {
 	mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
-		req, err := decode(r)
+		req, err := decode(w, r)
 		if err != nil {
 			writeLibraryError(w, r, err)
 			return
@@ -90,20 +94,21 @@ func registerUseCase[Request, Result any](mux *http.ServeMux, pattern string, de
 	})
 }
 
-func jsonRequest[T any](r *http.Request) (T, error) {
+func jsonRequest[T any](w http.ResponseWriter, r *http.Request) (T, error) {
 	var req T
-	err := decodeJSON(r, &req)
+	err := decodeJSON(w, r, &req)
 	return req, err
 }
 
 func writeLibraryError(w http.ResponseWriter, r *http.Request, err error) {
-	var reply api.Error
-	if !errors.As(err, &reply) {
-		slog.Warn("library request failed", "route", r.Pattern, "error", dbdiag.Cause(err))
-		reply = api.Error{Code: api.Unavailable, Message: "library catalog is temporarily unavailable"}
-	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeError(w, reply)
+	var reply api.Error
+	if errors.As(err, &reply) {
+		writeError(w, reply)
+		return
+	}
+	slog.Warn("library request failed", "route", r.Pattern, "error", dbdiag.Cause(err))
+	writeErrorStatus(w, http.StatusServiceUnavailable, api.Error{Code: api.Unavailable, Message: "library catalog is temporarily unavailable"})
 }
 
 func readID(r *http.Request) (int64, error) {

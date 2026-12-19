@@ -186,6 +186,9 @@ func checkOperationJob(ctx context.Context, conn *pgxpool.Conn, opID int64) erro
 }
 
 func (l *Library) runTargetBatch(ctx context.Context, req api.TargetWriteRequest, source, kind string, body any, patch photoPatch, store PhotoOperationFields, offset int) (out TargetBatch, err error) {
+	if err = validateOperationSource(req.WriteRequest, source); err != nil {
+		return out, err
+	}
 	if req.DryRun {
 		if err := patch.validateLensProfile(store); err != nil {
 			return out, err
@@ -206,9 +209,6 @@ func (l *Library) runTargetBatch(ctx context.Context, req api.TargetWriteRequest
 	}
 	id, err := changeUUID(req.WriteRequest)
 	if err != nil {
-		return out, err
-	}
-	if err = validateOperationSource(req.WriteRequest, source); err != nil {
 		return out, err
 	}
 	request, err := changeRequest(kind, req.WriteRequest, struct {

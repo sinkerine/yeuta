@@ -358,3 +358,100 @@ func TestCreateAtomicValidated(t *testing.T) {
 		})
 	}
 }
+
+func TestIsAtomicTempName(t *testing.T) {
+	generated := atomicTempName()
+	if !IsAtomicTempName(generated) {
+		t.Fatalf("IsAtomicTempName(%q) = false, want true", generated)
+	}
+	for _, valid := range []string{
+		".yeuta-ABCDEFGHIJKLMNOPQRSTUVWXYZ.tmp",
+		".yeuta-23456723456723456723456723.tmp",
+		".yeuta-ABCDEFGHIJKLMNOPQRSTUVWXYZ234567.tmp",
+	} {
+		if !IsAtomicTempName(valid) {
+			t.Errorf("IsAtomicTempName(%q) = false, want true", valid)
+		}
+	}
+	for _, invalid := range []string{
+		".yeuta-.tmp",
+		".yeuta-stage.tmp",
+		".yeuta-ABCDEFGHIJKLMNOPQRSTUVWXY.tmp",  // 25 chars (too short)
+		".yeuta-abcdefghijklmnopqrstuvwxyz.tmp", // lowercase
+		".yeuta-0189AAAAAAAAAAAAAAAAAAAAAA.tmp", // 0, 1, 8, 9 not in RFC 4648 base32
+		".yeuta-AAAA-AAAAAAAAAAAAAAAAAAAAA.tmp", // hyphen
+		"yeuta-ABCDEFGHIJKLMNOPQRSTUVWXYZ.tmp",  // missing leading dot
+		".yeuta-ABCDEFGHIJKLMNOPQRSTUVWXYZ.tmp.bak",
+		".yeuta-ABCDEFGHIJKLMNOPQRSTUVWXYZ.arw",
+		"photo.arw",
+	} {
+		if IsAtomicTempName(invalid) {
+			t.Errorf("IsAtomicTempName(%q) = true, want false", invalid)
+		}
+	}
+}
+
+func TestCleanAtomicTemps(t *testing.T) {
+	dir := t.TempDir()
+	outsideDir := t.TempDir()
+	outside := filepath.Join(outsideDir, "outside-target.arw")
+	if err := os.WriteFile(outside, []byte("precious"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	matchingFile := ".yeuta-ABCDEFGHIJKLMNOPQRSTUVWXYZ.tmp"
+	matchingLink := ".yeuta-23456723456723456723456723.tmp"
+	matchingDir := ".yeuta-BBBBBBBBBBBBBBBBBBBBBBBBBB.tmp"
+	similarFile := ".yeuta-stage.tmp"
+	lowerFile := ".yeuta-abcdefghijklmnopqrstuvwxyz.tmp"
+	normalFile := "photo.arw"
+	nestedFile := filepath.Join("sub", ".yeuta-CCCCCCCCCCCCCCCCCCCCCCCCCC.tmp")
+
+	for _, name := range []string{matchingFile, similarFile, lowerFile, normalFile} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("data"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(outside, filepath.Join(dir, matchingLink)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, matchingDir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, nestedFile), []byte("nested"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	root := openRoot(t, dir)
+	if errs := root.CleanAtomicTemps(); len(errs) != 0 {
+		t.Fatalf("CleanAtomicTemps errors = %v, want none", errs)
+	}
+
+	assertEntries(t, dir, matchingLink, matchingDir, lowerFile, similarFile, normalFile, "sub")
+	assertEntries(t, filepath.Join(dir, "sub"), ".yeuta-CCCCCCCCCCCCCCCCCCCCCCCCCC.tmp")
+	assertFile(t, outsideDir, "outside-target.arw", "precious")
+
+	// Failed removal: read-only directory prevents unlink; error must omit host path.
+	unremovable := ".yeuta-DDDDDDDDDDDDDDDDDDDDDDDDDD.tmp"
+	if err := os.WriteFile(filepath.Join(dir, unremovable), []byte("stuck"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+
+	errs := root.CleanAtomicTemps()
+	if len(errs) != 1 {
+		t.Fatalf("CleanAtomicTemps on read-only dir: got %d errors (%v), want 1", len(errs), errs)
+	}
+	if strings.Contains(errs[0].Error(), dir) {
+		t.Fatalf("cleanup error leaked host path %q: %v", dir, errs[0])
+	}
+	if !strings.Contains(errs[0].Error(), unremovable) {
+		t.Fatalf("cleanup error missing file name %q: %v", unremovable, errs[0])
+	}
+}

@@ -49,7 +49,7 @@ func newUploadTest(t *testing.T, files host.Catalog, other HasOtherAvailableOrig
 
 func uploadToken(t *testing.T, u *Uploads, name string) string {
 	t.Helper()
-	result, err := u.CreateUpload(t.Context(), api.CreateUploadRequest{FileName: name})
+	result, err := u.CreateUpload(t.Context(), api.CreateUploadRequest{WriteRequest: api.WriteRequest{ClientName: "test"}, FileName: name})
 	if err != nil || !strings.HasPrefix(result.UploadURL, "/api/v1/uploads/") {
 		t.Fatalf("create result=%+v, error=%v", result, err)
 	}
@@ -77,7 +77,7 @@ func uploadFixture(t *testing.T, variant fixtures.ARWVariant) []byte {
 func TestCreateUploadNameAndTokenLifecycle(t *testing.T) {
 	u, _, _, _ := newUploadTest(t, nil, nil)
 	for _, name := range []string{"", "../photo.arw", "folder/../photo.arw", "/photo.arw", `C:\outside\photo.arw`, `folder\.hidden.arw`, "file.tmp.arw", "file.arw.part", "file\x00.arw", "file.jpg"} {
-		_, err := u.CreateUpload(t.Context(), api.CreateUploadRequest{FileName: name})
+		_, err := u.CreateUpload(t.Context(), api.CreateUploadRequest{WriteRequest: api.WriteRequest{ClientName: "test"}, FileName: name})
 		_ = assertUploadCode(t, err, api.InvalidArgument)
 	}
 	now := time.Now()
@@ -432,7 +432,7 @@ func TestCreateUploadReplaysChangeID(t *testing.T) {
 	}
 	uploads, _, _, _ := newUploadTest(t, &hosttest.Fake{}, nil)
 	uploads.pool = pool
-	req := api.CreateUploadRequest{WriteRequest: api.WriteRequest{ChangeID: "be2897c3-0000-4000-a000-000000000001"}, FileName: "first.arw"}
+	req := api.CreateUploadRequest{WriteRequest: api.WriteRequest{ClientName: "test", ChangeID: "be2897c3-0000-4000-a000-000000000001"}, FileName: "first.arw"}
 	first, err := uploads.CreateUpload(t.Context(), req)
 	if err != nil {
 		t.Fatal(err)

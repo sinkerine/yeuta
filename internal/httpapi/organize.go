@@ -11,7 +11,7 @@ import (
 
 func RegisterOrganize(mux *http.ServeMux, l *app.Library) {
 	handleOrganize(mux, "POST /api/v1/photos/search", func(w http.ResponseWriter, r *http.Request) {
-		req, err := jsonRequest[api.SearchPhotosRequest](r)
+		req, err := jsonRequest[api.SearchPhotosRequest](w, r)
 		if err != nil {
 			writeLibraryError(w, r, err)
 			return
@@ -48,7 +48,7 @@ func RegisterOrganize(mux *http.ServeMux, l *app.Library) {
 		}
 	})
 	handleOrganize(mux, "POST /api/v1/photos/facets", func(w http.ResponseWriter, r *http.Request) {
-		req, err := jsonRequest[api.GetFilterValuesRequest](r)
+		req, err := jsonRequest[api.GetFilterValuesRequest](w, r)
 		if err != nil {
 			writeLibraryError(w, r, err)
 			return
@@ -107,7 +107,7 @@ func RegisterOrganize(mux *http.ServeMux, l *app.Library) {
 		return result.UpdateCollectionResult, err
 	})
 	handleOrganize(mux, "GET /api/v1/operations", func(w http.ResponseWriter, r *http.Request) {
-		cursor, err := queryInt(r, "before_id", 0)
+		cursor, err := queryInt64(r, "before_id", 0)
 		if err != nil {
 			writeLibraryError(w, r, err)
 			return
@@ -117,7 +117,7 @@ func RegisterOrganize(mux *http.ServeMux, l *app.Library) {
 			writeLibraryError(w, r, err)
 			return
 		}
-		result, err := l.ListOperations(r.Context(), int64(cursor), limit)
+		result, err := l.ListOperations(r.Context(), cursor, limit)
 		if err != nil {
 			writeLibraryError(w, r, err)
 			return
@@ -153,7 +153,7 @@ func registerOrganizeWrite[T any](mux *http.ServeMux, pattern string, run func(*
 			writeLibraryError(w, r, err)
 			return
 		}
-		req, err := jsonRequest[T](r)
+		req, err := jsonRequest[T](w, r)
 		if err != nil {
 			writeLibraryError(w, r, err)
 			return
@@ -176,6 +176,19 @@ func organizeSource(r *http.Request) (string, error) {
 		return values[0], nil
 	}
 	return "", api.Error{Code: api.InvalidArgument, Message: api.HTTPSourceHeader + " must be web or desktop"}
+}
+
+func queryInt64(r *http.Request, key string, fallback int64) (int64, error) {
+	values, ok := r.URL.Query()[key]
+	if !ok {
+		return fallback, nil
+	}
+	if len(values) == 1 {
+		if value, err := strconv.ParseInt(values[0], 10, 64); err == nil && value >= 0 {
+			return value, nil
+		}
+	}
+	return 0, api.Error{Code: api.InvalidArgument, Message: key + " must be a nonnegative integer"}
 }
 
 func queryInt(r *http.Request, key string, fallback int) (int, error) {

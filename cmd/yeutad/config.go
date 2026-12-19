@@ -71,6 +71,28 @@ func parseConfig(reader io.Reader) (config, error) {
 }
 
 func (cfg config) validate() error {
+	if strings.TrimSpace(cfg.Listen) == "" {
+		return errors.New("listen is required")
+	}
+	if len(cfg.AllowedHosts) == 0 {
+		return errors.New("allowed_hosts must contain at least one host")
+	}
+	for _, host := range cfg.AllowedHosts {
+		if strings.TrimSpace(host) == "" {
+			return errors.New("allowed_hosts must not contain a blank host")
+		}
+	}
+	for _, origin := range cfg.AllowedOrigins {
+		if strings.TrimSpace(origin) == "" {
+			return errors.New("allowed_origins must not contain a blank origin")
+		}
+	}
+	if strings.TrimSpace(cfg.DatabaseURLFile) == "" {
+		return errors.New("database_url_file is required")
+	}
+	if strings.TrimSpace(cfg.EquipmentDir) == "" {
+		return errors.New("equipment_dir is required")
+	}
 	if value := cfg.Ingest.SettleSeconds; value < api.MinSettleSeconds || value > api.MaxSettleSeconds {
 		return fmt.Errorf("ingest.settle_seconds must be in [%d, %d]", api.MinSettleSeconds, api.MaxSettleSeconds)
 	}
@@ -80,7 +102,15 @@ func (cfg config) validate() error {
 	type directory struct{ field, path string }
 	dirs := []directory{{"cache_dir", cfg.CacheDir}, {"data_dir", cfg.DataDir}}
 	uploadTargets := 0
+	seenRoots := make(map[string]int, len(cfg.Roots))
 	for i, root := range cfg.Roots {
+		if strings.TrimSpace(root.Name) == "" {
+			return fmt.Errorf("roots[%d].name is required", i)
+		}
+		if prev, dup := seenRoots[root.Name]; dup {
+			return fmt.Errorf("roots[%d].name %q duplicates roots[%d].name", i, root.Name, prev)
+		}
+		seenRoots[root.Name] = i
 		if root.UploadTarget {
 			uploadTargets++
 			if root.ReadOnly {

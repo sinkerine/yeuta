@@ -2,16 +2,26 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/sinkerine/yeuta/api"
 )
+
+const MaxJSONBodyBytes = 1 << 20
+
+// JSONBodyReadTimeout bounds how long a JSON request body may take to arrive
+// on HTTP API and /mcp POST routes. Never applied to PUT uploads or SSE.
+var JSONBodyReadTimeout = 15 * time.Second
 
 type Server struct {
 	http *http.Server
@@ -42,8 +52,52 @@ func (s *Server) ListenAndServe() error { return s.http.ListenAndServe() }
 // Shutdown stops accepting connections and waits for active requests to finish.
 func (s *Server) Shutdown(ctx context.Context) error { return s.http.Shutdown(ctx) }
 
-func decodeJSON(r *http.Request, target any) error {
-	decoder := json.NewDecoder(r.Body)
+// ReadJSONBody reads a bounded JSON request body under a per-request read
+// deadline and clears the deadline only after a complete read so that slow
+// handlers and kept-alive connections are not affected while stalled or
+// incomplete bodies cannot keep the connection open during net/http cleanup.
+func ReadJSONBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
+	controller := http.NewResponseController(w)
+	deadlineSet := false
+	if JSONBodyReadTimeout > 0 {
+		if err := controller.SetReadDeadline(time.Now().Add(JSONBodyReadTimeout)); err == nil {
+			deadlineSet = true
+		}
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxJSONBodyBytes))
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			return nil, api.Error{Code: api.TooMany, Message: fmt.Sprintf("request body exceeds %d bytes", tooLarge.Limit)}
+		}
+		var netErr net.Error
+		if errors.Is(err, os.ErrDeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()) {
+			w.Header().Set("Connection", "close")
+			return nil, api.Error{Code: api.InvalidArgument, Message: "request body read timed out"}
+		}
+		return nil, api.Error{Code: api.InvalidArgument, Message: "invalid JSON: " + err.Error()}
+	}
+	if deadlineSet {
+		_ = controller.SetReadDeadline(time.Time{})
+	}
+	return body, nil
+}
+
+func decodeJSON(w http.ResponseWriter, r *http.Request, target any) error {
+	body, err := ReadJSONBody(w, r)
+	if err != nil {
+		return err
+	}
+	// Reject duplicate keys at every depth while keeping v1 decoding semantics
+	// (field-name case, unknown fields, null, large integers, and field-named errors).
+	syntax := jsontext.NewDecoder(bytes.NewReader(body))
+	if err := syntax.SkipValue(); err != nil {
+		return api.Error{Code: api.InvalidArgument, Message: "invalid JSON: " + err.Error()}
+	}
+	if _, err := syntax.ReadToken(); !errors.Is(err, io.EOF) {
+		return api.Error{Code: api.InvalidArgument, Message: "expected a single JSON value"}
+	}
+	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
 		return api.Error{Code: api.InvalidArgument, Message: "invalid JSON: " + err.Error()}
@@ -65,7 +119,7 @@ func writeError(w http.ResponseWriter, err api.Error) {
 	case api.NotFound:
 		status = http.StatusNotFound
 	case api.Unavailable:
-		status = http.StatusServiceUnavailable
+		status = http.StatusConflict
 	case api.Conflict:
 		status = http.StatusConflict
 	case api.TooMany:
@@ -73,6 +127,10 @@ func writeError(w http.ResponseWriter, err api.Error) {
 	case api.StorageFull:
 		status = http.StatusInsufficientStorage
 	}
+	writeErrorStatus(w, status, err)
+}
+
+func writeErrorStatus(w http.ResponseWriter, status int, err api.Error) {
 	body, encodeErr := json.Marshal(api.ErrorResponse{Error: err})
 	if encodeErr != nil {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)

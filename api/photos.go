@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -38,6 +39,23 @@ const MaxClientIDBytes = 128
 func (r WriteRequest) ValidateClientID() error {
 	if len(r.ClientID) > MaxClientIDBytes {
 		return Error{Code: InvalidArgument, Message: fmt.Sprintf("client_id must be at most %d bytes", MaxClientIDBytes)}
+	}
+	if strings.ContainsRune(r.ClientID, 0) {
+		return Error{Code: InvalidArgument, Message: "client_id must not contain NUL"}
+	}
+	return nil
+}
+
+// ValidateWrite validates write metadata shared by all external write use cases.
+func (r WriteRequest) ValidateWrite() error {
+	if err := r.ValidateClientID(); err != nil {
+		return err
+	}
+	if strings.TrimSpace(r.ClientName) == "" {
+		return Error{Code: InvalidArgument, Message: "client_name must not be blank"}
+	}
+	if strings.ContainsRune(r.ClientName, 0) {
+		return Error{Code: InvalidArgument, Message: "client_name must not contain NUL"}
 	}
 	return nil
 }

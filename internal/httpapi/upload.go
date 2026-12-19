@@ -15,7 +15,7 @@ import (
 func RegisterUploads(mux *http.ServeMux, uploads *app.Uploads) {
 	mux.HandleFunc("POST /api/v1/uploads", func(w http.ResponseWriter, r *http.Request) {
 		var request api.CreateUploadRequest
-		if err := decodeJSON(r, &request); err != nil {
+		if err := decodeJSON(w, r, &request); err != nil {
 			writeUploadError(w, err)
 			return
 		}
@@ -44,11 +44,13 @@ func writeJSON(w http.ResponseWriter, result any) {
 
 func writeUploadError(w http.ResponseWriter, err error) {
 	var reply api.Error
-	if !errors.As(err, &reply) {
-		reply = api.Error{Code: api.Unavailable, Message: "upload request could not be completed"}
+	if errors.As(err, &reply) {
+		if reply.Code == api.Unavailable {
+			slog.Warn("upload request failed", "error", dbdiag.Cause(err))
+		}
+		writeError(w, reply)
+		return
 	}
-	if reply.Code == api.Unavailable {
-		slog.Warn("upload request failed", "error", dbdiag.Cause(err))
-	}
-	writeError(w, reply)
+	slog.Warn("upload request failed", "error", dbdiag.Cause(err))
+	writeErrorStatus(w, http.StatusServiceUnavailable, api.Error{Code: api.Unavailable, Message: "upload request could not be completed"})
 }

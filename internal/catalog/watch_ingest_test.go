@@ -3,18 +3,23 @@ package catalog_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/sinkerine/yeuta/api"
 	"github.com/sinkerine/yeuta/internal/catalog"
+	"github.com/sinkerine/yeuta/internal/change"
 	"github.com/sinkerine/yeuta/internal/host"
 	"github.com/sinkerine/yeuta/internal/ingest"
+	"github.com/sinkerine/yeuta/internal/jobs"
 	"github.com/sinkerine/yeuta/tests/fixtures"
 	"github.com/sinkerine/yeuta/tests/originals"
 	"github.com/sinkerine/yeuta/tests/testdb"
@@ -410,5 +415,394 @@ func TestWatcherUnmountAndMissedEvents(t *testing.T) {
 	}
 	if got := f.observed(0); len(got) != 2 {
 		t.Fatalf("unreadable root marked unseen files missing: %+v", got)
+	}
+}
+
+func TestWatcherUnhashedRelinkAndGuards(t *testing.T) {
+	ctx := t.Context()
+	base := t.TempDir()
+	rootDir := filepath.Join(base, "root")
+	if err := os.Mkdir(rootDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := pgxpool.New(ctx, testdb.Open(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	if err := catalog.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	files, err := catalog.NewServerFiles(ctx, pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := files.SyncRoots(ctx, []catalog.RootConfig{{Name: "photos", Path: rootDir, UploadTarget: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO watched_folders(root_id,rel_path,enabled) SELECT id,'.',true FROM library_roots ON CONFLICT DO NOTHING`); err != nil {
+		t.Fatal(err)
+	}
+
+	queue := jobs.NewQueue(pool)
+	now := time.Unix(1740000000, 0).UTC()
+	newWatcher := func() *ingest.Watcher {
+		t.Helper()
+		w, err := ingest.NewWatcher(files, queue, watchProfiles{}, ingest.WatchConfig{
+			Roots:  map[string]string{"photos": rootDir},
+			Settle: time.Second,
+			Rescan: time.Minute,
+			Now:    func() time.Time { return now },
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return w
+	}
+	watcher := newWatcher()
+	settle := func() {
+		t.Helper()
+		if err := watcher.Scan(ctx); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(time.Second)
+		if err := watcher.Scan(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Listen for PostgreSQL change notifications to verify relink events.
+	listenConn, err := pool.Acquire(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(listenConn.Release)
+	if _, err := listenConn.Exec(ctx, "LISTEN "+change.Channel); err != nil {
+		t.Fatal(err)
+	}
+	drainEvents := func() []api.ChangeEvent {
+		t.Helper()
+		var out []api.ChangeEvent
+		for {
+			wctx, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
+			n, err := listenConn.Conn().WaitForNotification(wctx)
+			cancel()
+			if err != nil {
+				return out
+			}
+			var ev api.ChangeEvent
+			if err := json.Unmarshal([]byte(n.Payload), &ev); err != nil {
+				t.Fatalf("decode notification %q: %v", n.Payload, err)
+			}
+			out = append(out, ev)
+		}
+	}
+	hasRelinkEvent := func(events []api.ChangeEvent, photoID int64) bool {
+		for _, ev := range events {
+			if ev.Kind == api.ChangePhoto && len(ev.Fields) == 0 && slices.Contains(ev.IDs, photoID) {
+				return true
+			}
+		}
+		return false
+	}
+
+	// Helper to write a valid ARW (padded to >2 MiB when large=true so middle bytes
+	// lie outside QuickKey's first/last 1 MiB samples).
+	makeARW := func(seed uint64, large bool) []byte {
+		t.Helper()
+		data, err := fixtures.SyntheticARW(seed, fixtures.ValidARW)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if large {
+			pad := make([]byte, (2<<20)+4096)
+			data = append(data, pad...)
+		}
+		return data
+	}
+	fixedMTime := time.Date(2024, 7, 1, 12, 0, 0, 0, time.UTC)
+	writeFile := func(name string, data []byte, mtime time.Time) {
+		t.Helper()
+		p := filepath.Join(rootDir, name)
+		if err := os.WriteFile(p, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, mtime, mtime); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snapshotRoot := func() *originals.Snapshot {
+		t.Helper()
+		snap, err := originals.Capture(os.DirFS(filepath.Join(base, "root")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return snap
+	}
+	runHashJobs := func() int {
+		t.Helper()
+		ran := 0
+		for {
+			claim, err := queue.Claim(ctx, 10*time.Second)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ran
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if claim.Job.Type == ingest.HashJob {
+				if err := watcher.HandleJob(ctx, claim.Job.Type, claim.Input); err != nil {
+					t.Fatal(err)
+				}
+				ran++
+			}
+			if err := queue.Complete(ctx, claim, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	failAllPendingHashJobs := func() {
+		t.Helper()
+		for {
+			claim, err := queue.Claim(ctx, 10*time.Second)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := queue.Fail(ctx, claim, "simulated interruption before hash"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	photoState := func(relPath string) (photoID int64, available bool, hasHash bool, rating int) {
+		t.Helper()
+		err := pool.QueryRow(ctx, `SELECT f.photo_id,f.available,p.content_hash IS NOT NULL,p.rating
+			FROM photo_files f JOIN photos p ON p.id=f.photo_id WHERE f.rel_path=$1`, relPath).
+			Scan(&photoID, &available, &hasHash, &rating)
+		if err != nil {
+			t.Fatalf("query %s: %v", relPath, err)
+		}
+		return
+	}
+
+	// 1) Root removed and returned: unhashed photo relinks, rating & ID survive,
+	// relink change event is recorded, hash job is queued and finishes, originals untouched.
+	writeFile("unhashed_rm.arw", makeARW(101, false), fixedMTime)
+	writeFile("unhashed_empty.arw", makeARW(102, false), fixedMTime)
+	writeFile("hashed_tamper.arw", makeARW(103, true), fixedMTime)
+	snap := snapshotRoot()
+
+	settle()
+	// Fail hash jobs for the two unhashed files, but hash hashed_tamper.arw.
+	for {
+		claim, err := queue.Claim(ctx, 10*time.Second)
+		if errors.Is(err, pgx.ErrNoRows) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if claim.Job.Type == ingest.HashJob && strings.Contains(string(claim.Input), `"hashed_tamper.arw"`) {
+			if err := watcher.HandleJob(ctx, claim.Job.Type, claim.Input); err != nil {
+				t.Fatal(err)
+			}
+			if err := queue.Complete(ctx, claim, nil); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			if err := queue.Fail(ctx, claim, "leave unhashed"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	rmID, rmAvail, rmHash, _ := photoState("unhashed_rm.arw")
+	emptyID, emptyAvail, emptyHash, _ := photoState("unhashed_empty.arw")
+	tamperID, tamperAvail, tamperHash, _ := photoState("hashed_tamper.arw")
+	if !rmAvail || rmHash || !emptyAvail || emptyHash || !tamperAvail || !tamperHash {
+		t.Fatalf("unexpected initial state: rm=(%v,%v) empty=(%v,%v) tamper=(%v,%v)",
+			rmAvail, rmHash, emptyAvail, emptyHash, tamperAvail, tamperHash)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE photos SET rating=4 WHERE id IN ($1,$2)`, rmID, emptyID); err != nil {
+		t.Fatal(err)
+	}
+
+	awayDir := filepath.Join(base, "root.away")
+	if err := os.Rename(rootDir, awayDir); err != nil {
+		t.Fatal(err)
+	}
+	settle()
+	if _, avail, _, _ := photoState("unhashed_rm.arw"); avail {
+		t.Fatal("unhashed_rm.arw should be marked missing when root is removed")
+	}
+	drainEvents()
+
+	if err := os.Rename(awayDir, rootDir); err != nil {
+		t.Fatal(err)
+	}
+	settle()
+	events := drainEvents()
+	gotID, gotAvail, gotHash, gotRating := photoState("unhashed_rm.arw")
+	if gotID != rmID || !gotAvail || gotRating != 4 {
+		t.Fatalf("after root return: got id=%d avail=%v rating=%d, want id=%d avail=true rating=4",
+			gotID, gotAvail, gotRating, rmID)
+	}
+	if !hasRelinkEvent(events, rmID) {
+		t.Fatalf("expected relink ChangePhoto event for photo %d, got %+v", rmID, events)
+	}
+	if gotHash {
+		t.Fatal("hash should still be pending before running queued job")
+	}
+	// Run queued hash job for unhashed_rm.arw; fail unhashed_empty.arw's job so it stays unhashed for step 2.
+	var rmHashedByJob bool
+	for {
+		claim, err := queue.Claim(ctx, 10*time.Second)
+		if errors.Is(err, pgx.ErrNoRows) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if claim.Job.Type == ingest.HashJob && strings.Contains(string(claim.Input), `"unhashed_rm.arw"`) {
+			if err := watcher.HandleJob(ctx, claim.Job.Type, claim.Input); err != nil {
+				t.Fatal(err)
+			}
+			if err := queue.Complete(ctx, claim, nil); err != nil {
+				t.Fatal(err)
+			}
+			rmHashedByJob = true
+		} else {
+			if err := queue.Fail(ctx, claim, "keep unhashed for step 2"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if !rmHashedByJob {
+		t.Fatal("expected ingest_hash job to be queued for relinked unhashed_rm.arw")
+	}
+	if _, _, gotHash, _ = photoState("unhashed_rm.arw"); !gotHash {
+		t.Fatal("unhashed_rm.arw should have content_hash after queued hash job finishes")
+	}
+	if err := snap.Check(); err != nil {
+		t.Fatalf("originals modified: %v", err)
+	}
+
+	// 2) Root replaced by an empty directory and returned, with watcher restart in between.
+	if err := os.Rename(rootDir, awayDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(rootDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	settle()
+	if _, avail, _, _ := photoState("unhashed_empty.arw"); avail {
+		t.Fatal("unhashed_empty.arw should be marked missing when root is replaced by empty dir")
+	}
+	// Simulate server restart between unmount and return.
+	watcher = newWatcher()
+	drainEvents()
+
+	if err := os.Remove(rootDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(awayDir, rootDir); err != nil {
+		t.Fatal(err)
+	}
+	settle()
+	events = drainEvents()
+	gotID, gotAvail, _, gotRating = photoState("unhashed_empty.arw")
+	if gotID != emptyID || !gotAvail || gotRating != 4 {
+		t.Fatalf("after empty-dir swap + restart: got id=%d avail=%v rating=%d, want id=%d avail=true rating=4",
+			gotID, gotAvail, gotRating, emptyID)
+	}
+	if !hasRelinkEvent(events, emptyID) {
+		t.Fatalf("expected relink ChangePhoto event for photo %d after restart, got %+v", emptyID, events)
+	}
+	if ran := runHashJobs(); ran == 0 {
+		t.Fatal("expected ingest_hash job after empty-dir return + restart")
+	}
+	if _, _, gotHash, _ = photoState("unhashed_empty.arw"); !gotHash {
+		t.Fatal("unhashed_empty.arw should have content_hash after hash job finishes")
+	}
+	if err := snap.Check(); err != nil {
+		t.Fatalf("originals modified: %v", err)
+	}
+
+	// 3) Same path and size, but different mtime (unhashed, unavailable) -> must NOT relink.
+	writeFile("other_mtime.arw", makeARW(104, false), fixedMTime)
+	writeFile("other_qkey.arw", makeARW(105, false), fixedMTime)
+	settle()
+	failAllPendingHashJobs()
+	mtimeID, _, _, _ := photoState("other_mtime.arw")
+	qkeyID, _, _, _ := photoState("other_qkey.arw")
+
+	if err := os.Rename(rootDir, awayDir); err != nil {
+		t.Fatal(err)
+	}
+	settle()
+	if _, avail, _, _ := photoState("other_mtime.arw"); avail {
+		t.Fatal("other_mtime.arw should be missing")
+	}
+	// Change mtime only (same path, size, bytes/quick_key).
+	mtimeChanged := fixedMTime.Add(5 * time.Second)
+	if err := os.Chtimes(filepath.Join(awayDir, "other_mtime.arw"), mtimeChanged, mtimeChanged); err != nil {
+		t.Fatal(err)
+	}
+	// Change quick_key only (same path, size, mtime; different bytes in first 1 MiB).
+	qkeyData := makeARW(105, false)
+	qkeyData[len(qkeyData)-1] ^= 0xff
+	if err := os.WriteFile(filepath.Join(awayDir, "other_qkey.arw"), qkeyData, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(filepath.Join(awayDir, "other_qkey.arw"), fixedMTime, fixedMTime); err != nil {
+		t.Fatal(err)
+	}
+	// 4) Hashed photo whose content changed in the middle (>1 MiB from both ends)
+	// while quick_key, size, and mtime stayed equal -> must NOT relink.
+	tamperPath := filepath.Join(awayDir, "hashed_tamper.arw")
+	tamperBytes := makeARW(103, true)
+	tamperBytes[(1<<20)+128] ^= 0x55
+	if err := os.WriteFile(tamperPath, tamperBytes, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(tamperPath, fixedMTime, fixedMTime); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Rename(awayDir, rootDir); err != nil {
+		t.Fatal(err)
+	}
+	settle()
+
+	// other_mtime.arw: same quick_key + unhashed photo is unavailable -> identity_pending, stays unavailable.
+	gotMTimeID, gotMTimeAvail, _, _ := photoState("other_mtime.arw")
+	if gotMTimeAvail || gotMTimeID != mtimeID {
+		t.Fatalf("other_mtime.arw with changed mtime must not relink: id=%d avail=%v (want id=%d avail=false)",
+			gotMTimeID, gotMTimeAvail, mtimeID)
+	}
+	probs := watcher.Problems(api.FolderRef{Root: "photos", Path: "."})
+	var sawPending bool
+	for _, p := range probs {
+		if p.Path == "other_mtime.arw" && p.Code == api.FolderProblemIdentityPending {
+			sawPending = true
+		}
+	}
+	if !sawPending {
+		t.Fatalf("expected identity_pending for other_mtime.arw, got problems=%+v", probs)
+	}
+
+	// other_qkey.arw: different quick_key -> new photo_id (must not relink to old unhashed photo).
+	gotQKeyID, gotQKeyAvail, _, _ := photoState("other_qkey.arw")
+	if !gotQKeyAvail || gotQKeyID == qkeyID {
+		t.Fatalf("other_qkey.arw with different quick_key must create new photo, not relink to %d: got id=%d avail=%v",
+			qkeyID, gotQKeyID, gotQKeyAvail)
+	}
+
+	// hashed_tamper.arw: content changed while quick_key, size, mtime stayed equal -> must NOT relink to tamperID.
+	gotTamperID, gotTamperAvail, _, _ := photoState("hashed_tamper.arw")
+	if !gotTamperAvail || gotTamperID == tamperID {
+		t.Fatalf("hashed_tamper.arw with changed middle bytes must not relink to %d: got id=%d avail=%v",
+			tamperID, gotTamperID, gotTamperAvail)
 	}
 }

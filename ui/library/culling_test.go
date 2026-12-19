@@ -511,3 +511,32 @@ func TestCullingShowsRatingBeforeFirstSummary(t *testing.T) {
 	}
 	cullingTestReplyBatch(call, 41, 0)
 }
+
+// Mutation UIL-02: do not release culling hold for failed photos.
+func TestCullingFailedEditReleasesHold(t *testing.T) {
+	h := cullingTestMount(t, false)
+	h.loaded()
+	h.model.SetSelection(nil, 91)
+	h.key(0, ui.Key5, true)
+	call := h.call(91)
+
+	// Background refetch removes photo 91 from the server's matching set while it is held.
+	h.model.HandleEvents(client.EventUpdate{State: client.Connected, Own: true, Kinds: map[api.ChangeKind]bool{api.ChangePhoto: true}})
+	q := h.search()
+	q.responses <- func(part func(api.PhotoSearchPart) error) (bool, error) {
+		return true, part(api.PhotoSearchPart{Total: 2, PhotoIDs: []int64{27, 63}})
+	}
+	for h.model.Snapshot().Searching {
+		h.run()
+	}
+	if !slices.Contains(h.model.Snapshot().OrderedIDs, int64(91)) {
+		t.Fatalf("expected photo 91 to be held while edit is in flight; OrderedIDs=%v", h.model.Snapshot().OrderedIDs)
+	}
+
+	// Failing the edit must release photo 91 from the culling hold.
+	cullingTestReplyBatch(call, 55, 91)
+	h.run()
+	if slices.Contains(h.model.Snapshot().OrderedIDs, int64(91)) {
+		t.Fatalf("failed photo 91 stayed stuck in OrderedIDs=%v after failure", h.model.Snapshot().OrderedIDs)
+	}
+}

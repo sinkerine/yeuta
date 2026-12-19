@@ -2,10 +2,12 @@
 package mcpserver
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -14,6 +16,7 @@ import (
 	"github.com/sinkerine/yeuta/api"
 	"github.com/sinkerine/yeuta/internal/app"
 	"github.com/sinkerine/yeuta/internal/dbdiag"
+	"github.com/sinkerine/yeuta/internal/httpapi"
 )
 
 const source = "mcp"
@@ -38,11 +41,25 @@ func streamable(server *mcp.Server) http.Handler {
 	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{
 		Stateless:                    true,
 		JSONResponse:                 true,
-		MaxRequestBodyBytes:          1 << 20,
+		MaxRequestBodyBytes:          httpapi.MaxJSONBodyBytes,
 		PropagateRequestCancellation: true,
 		DisableLocalhostProtection:   true, // The enclosing HTTP mux checks configured Host and Origin.
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			body, err := httpapi.ReadJSONBody(w, r)
+			if err != nil {
+				var reply api.Error
+				if errors.As(err, &reply) && reply.Code == api.TooMany {
+					http.Error(w, reply.Message, http.StatusRequestEntityTooLarge)
+					return
+				}
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			r.ContentLength = int64(len(body))
+		}
 		handler.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), requestKey{}, r)))
 	})
 }

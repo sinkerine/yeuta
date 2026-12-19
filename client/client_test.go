@@ -207,3 +207,41 @@ type testEventTransport string
 func (transport testEventTransport) RoundTrip(_ *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(string(transport)))}, nil
 }
+
+// Mutation CLI-04: skip upload ticket path validation in validateUploadTicket.
+func TestValidateUploadTicketRejectsInvalidPaths(t *testing.T) {
+	requests := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	c, err := New(srv.URL, "Test", "desktop", srv.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	badTickets := []string{
+		"",
+		"/api/v1/uploads/",
+		"/api/v1/uploads/.",
+		"/api/v1/uploads/..",
+		"/api/v1/uploads/a/b",
+		"/api/v1/uploads/a?x=1",
+		"/api/v1/uploads/a#frag",
+		"/api/v1/uploads/a%2fb",
+		"/api/v1/uploads/a\\b",
+		"/api/v1/photos/1",
+	}
+	for _, ticket := range badTickets {
+		if err := validateUploadTicket(ticket); err == nil {
+			t.Errorf("validateUploadTicket(%q) = nil, want error", ticket)
+		}
+		if _, err := c.PutUpload(t.Context(), ticket, strings.NewReader("data"), 4); err == nil {
+			t.Errorf("PutUpload(%q) = nil, want error", ticket)
+		}
+	}
+	if requests != 0 {
+		t.Fatalf("invalid upload tickets sent %d HTTP requests, want 0", requests)
+	}
+}

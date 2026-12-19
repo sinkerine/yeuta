@@ -18,7 +18,7 @@ func TestOperationThousandOverHTTP(t *testing.T) {
 		edits[i] = photoOperation(int64(i+1), `{"rating":4,"tag:1":true}`)
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got, err := lib.RecordOperation(r.Context(), api.WriteRequest{ClientID: "loopback"}, "web", "metadata", edits, PhotoOperationFields{})
+		got, err := lib.RecordOperation(r.Context(), api.WriteRequest{ClientID: "loopback", ClientName: "Loopback"}, "web", "metadata", edits, PhotoOperationFields{})
 		if err != nil || got.Applied != len(edits) {
 			t.Errorf("batch counts: %d applied, %v", got.Applied, err)
 			w.WriteHeader(500)

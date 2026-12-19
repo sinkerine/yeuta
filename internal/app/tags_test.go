@@ -14,7 +14,7 @@ import (
 func TestUpdateTagPreservesSmartMembership(t *testing.T) {
 	l, p := operationsFixture(t, 3)
 	ctx := t.Context()
-	w := api.WriteRequest{ClientID: "ui"}
+	w := api.WriteRequest{ClientID: "ui", ClientName: "UI"}
 	_, err := p.Exec(ctx, `INSERT INTO photo_tags VALUES(1,1),(1,2),(2,1),(3,2)`)
 	operationMust(t, err)
 	c, err := l.UpdateCollection(ctx, api.UpdateCollectionRequest{WriteRequest: w, Action: "create", Name: "saved", Kind: "smart", Filter: &api.Filter{Version: 1, Tag: []string{"A", "b"}}}, "web", 0)
@@ -98,7 +98,7 @@ func TestPhotoTagHistoryAfterTagAdministration(t *testing.T) {
 		t.Run(action, func(t *testing.T) {
 			l, p := operationsFixture(t, 1)
 			ctx := t.Context()
-			w := api.WriteRequest{ClientID: "ui"}
+			w := api.WriteRequest{ClientID: "ui", ClientName: "UI"}
 			got, err := l.UpdatePhotos(ctx, api.UpdatePhotosRequest{TargetWriteRequest: api.TargetWriteRequest{WriteRequest: w, Target: api.Target{PhotoIDs: []int64{1}}}, AddTags: []string{"a"}}, "web", 0)
 			operationMust(t, err)
 			if got.Batch.Applied != 1 {
@@ -154,7 +154,7 @@ func TestTagAdministrationRevisionsAndEvents(t *testing.T) {
 	defer cancel()
 	_, err := p.Exec(ctx, `INSERT INTO photo_tags VALUES(1,1),(1,2),(2,1),(3,2)`)
 	operationMust(t, err)
-	w := api.WriteRequest{ClientID: "tag-admin"}
+	w := api.WriteRequest{ClientID: "tag-admin", ClientName: "Tag Admin"}
 	smart, err := l.UpdateCollection(ctx, api.UpdateCollectionRequest{WriteRequest: w, Action: "create", Name: "Saved", Kind: "smart", Filter: &api.Filter{Version: 1, Tag: []string{"a"}}}, "web", 0)
 	operationMust(t, err)
 	listener, err := p.Acquire(ctx)
@@ -237,7 +237,7 @@ func TestTagMergeRacesPhotoBatchAndUndo(t *testing.T) {
 	l, p := operationsFixture(t, 2)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	w := api.WriteRequest{ClientID: "batch"}
+	w := api.WriteRequest{ClientID: "batch", ClientName: "Batch"}
 	target := api.Target{PhotoIDs: []int64{2, 1}}
 	update := func(add string) (api.BatchResult, error) {
 		out, err := l.UpdatePhotos(ctx, api.UpdatePhotosRequest{TargetWriteRequest: api.TargetWriteRequest{WriteRequest: w, Target: target}, AddTags: []string{add}}, "web", 0)
@@ -262,7 +262,7 @@ func TestTagMergeRacesPhotoBatchAndUndo(t *testing.T) {
 	go func() {
 		dst := int64(2)
 		var err error
-		merged, err = l.UpdateTag(ctx, api.UpdateTagRequest{WriteRequest: api.WriteRequest{ClientID: "admin"}, Action: "merge", TagID: 1, DestinationID: &dst}, "web")
+		merged, err = l.UpdateTag(ctx, api.UpdateTagRequest{WriteRequest: api.WriteRequest{ClientID: "admin", ClientName: "Admin"}, Action: "merge", TagID: 1, DestinationID: &dst}, "web")
 		done <- err
 	}()
 	// Put merge first in the lock queue. It holds the tag locks while it waits

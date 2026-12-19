@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -607,4 +608,127 @@ func TestDetailsFolderWatchCoverage(t *testing.T) {
 	nav.ShowFolder(api.FolderRef{Root: "photos", Path: "2026"})
 	view.Frame()
 	detailsTestWait(t, view, queue, "server · 4 photos · Covered by photos")
+}
+
+type detailsEquipmentEventAPI struct {
+	detailsTestAPI
+	mu        sync.Mutex
+	photo     api.Photo
+	equipment api.ListEquipmentResult
+}
+
+func (a *detailsEquipmentEventAPI) GetPhoto(_ context.Context, _ api.GetPhotoRequest) (api.Photo, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.photo, nil
+}
+
+func (a *detailsEquipmentEventAPI) ListEquipment(context.Context) (api.ListEquipmentResult, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.equipment, nil
+}
+
+// Mutation: ignore api.ChangeEquipment in Model.HandleEvents or stop watching
+// s.Invalidation in detailsPhoto / detailsEquipment.
+func TestDetailsRefreshesProfilesAndStatusOnEquipmentEvent(t *testing.T) {
+	calFalse, calTrue := false, true
+	service := &detailsEquipmentEventAPI{
+		photo: api.Photo{
+			ID:              41,
+			CameraProfileID: "cam-old",
+			LensProfileID:   "lens-old",
+			DevelopStatus:   "no_profile",
+			Error:           "No matching camera profile",
+			Files:           []api.PhotoFile{{Computer: "server", Root: "photos", RelPath: "a.arw", Available: true}},
+		},
+		equipment: api.ListEquipmentResult{
+			Profiles: []api.EquipmentProfile{
+				{ID: "cam-old", Kind: "camera", Version: 1, Enabled: false, ColorCalibrationAvailable: &calFalse},
+			},
+			Errors: []api.EquipmentIssue{{File: "bad.toml", Message: "invalid profile"}},
+		},
+	}
+
+	queue := make(chan func(), 32)
+	model := NewModel(t.Context(), service, func(f func()) { queue <- f })
+	model.SetSelection(map[int64]bool{41: true}, 41)
+	nav := NewDetailsNavigation()
+	view := ui.NewTester(func() { DetailsWithNavigation(model, nav) }, 320, 1200)
+	defer view.Close()
+
+	// 1. Open Photo details shows initial profile names and status.
+	detailsTestWait(t, view, queue, "Camera profile: cam-old")
+	detailsTestWait(t, view, queue, "Color calibration missing; using baseline color")
+	for _, want := range []string{
+		"Lens profile: lens-old",
+		"Develop: no profile",
+		"Color calibration missing; using baseline color",
+	} {
+		if !view.HasExactText(want) {
+			t.Fatalf("initial photo details missing %q in %q", want, view.Texts())
+		}
+	}
+
+	// Simulate another client reloading equipment with updated profiles and status.
+	service.mu.Lock()
+	service.photo.CameraProfileID = "cam-new"
+	service.photo.LensProfileID = "lens-new"
+	service.photo.DevelopStatus = "ready"
+	service.photo.Error = ""
+	service.equipment = api.ListEquipmentResult{
+		Profiles: []api.EquipmentProfile{
+			{ID: "cam-new", Kind: "camera", Version: 2, Enabled: true, ColorCalibrationAvailable: &calTrue},
+		},
+	}
+	service.mu.Unlock()
+
+	model.HandleEvents(client.EventUpdate{
+		State:  client.Connected,
+		Remote: true,
+		Kinds:  map[api.ChangeKind]bool{api.ChangeEquipment: true},
+	})
+	view.Frame()
+
+	detailsTestWait(t, view, queue, "Camera profile: cam-new")
+	detailsTestWait(t, view, queue, "Color calibration available")
+	for _, want := range []string{
+		"Camera profile: cam-new",
+		"Lens profile: lens-new",
+		"Develop: ready",
+		"Color calibration available",
+	} {
+		if !view.HasExactText(want) {
+			t.Fatalf("refreshed photo details missing %q in %q", want, view.Texts())
+		}
+	}
+
+	// 2. Open Equipment details refreshes profile names, enabled state, and errors on another equipment event.
+	nav.ShowEquipment()
+	view.Frame()
+	detailsTestWait(t, view, queue, "cam-new · camera · v2 · Enabled · Color calibration available")
+	if !view.HasExactText("No equipment errors") {
+		t.Fatalf("missing No equipment errors in %q", view.Texts())
+	}
+
+	service.mu.Lock()
+	service.equipment = api.ListEquipmentResult{
+		Profiles: []api.EquipmentProfile{
+			{ID: "cam-v3", Kind: "camera", Version: 3, Enabled: false, ColorCalibrationAvailable: &calFalse},
+		},
+		Errors: []api.EquipmentIssue{{File: "broken.toml", Message: "missing field"}},
+	}
+	service.mu.Unlock()
+
+	model.HandleEvents(client.EventUpdate{
+		State:  client.Connected,
+		Remote: true,
+		Kinds:  map[api.ChangeKind]bool{api.ChangeEquipment: true},
+	})
+	view.Frame()
+
+	detailsTestWait(t, view, queue, "cam-v3 · camera · v3 · Disabled · Color calibration missing; using baseline color")
+	if !view.HasExactText("broken.toml: missing field") {
+		t.Fatalf("missing updated equipment error in %q", view.Texts())
+	}
 }

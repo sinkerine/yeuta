@@ -288,7 +288,7 @@ func TestOrganizeRouteValidationOnCatalog(t *testing.T) {
 		{"POST", "/photos/search", `{"filter":{"version":1},"sort":{"by":"custom"}}`, "web", 400, api.InvalidArgument},
 		{"POST", "/photos/facets", `{"filter":{"version":1},"field":"unknown"}`, "web", 400, api.InvalidArgument},
 		{"POST", "/photos/update", `{"client_id":"ui","rating":3}`, "web", 400, api.InvalidArgument},
-		{"POST", "/photos/lens-profile", `{"client_id":"ui","target":{"photo_ids":[1]},"profile_id":"missing"}`, "web", 404, api.NotFound},
+		{"POST", "/photos/lens-profile", `{"client_id":"ui","client_name":"test","target":{"photo_ids":[1]},"profile_id":"missing"}`, "web", 404, api.NotFound},
 		{"GET", "/tags", "", "system", 400, api.InvalidArgument},
 		{"POST", "/tags/update", `{"client_id":"ui","tag_id":1,"action":"merge"}`, "web", 400, api.InvalidArgument},
 		{"GET", "/collections", "", "mcp", 400, api.InvalidArgument},
@@ -318,7 +318,7 @@ func TestOrganizePhotoTargetsAndQueuedUndo(t *testing.T) {
  UPDATE photos SET flag='pick' WHERE id IN (1,1002,1003);
  INSERT INTO tags(name) VALUES ('old'); INSERT INTO photo_tags VALUES (1,1)`)
 	mustHTTP(t, err)
-	prefix := `{"client_id":"ui",`
+	prefix := `{"client_id":"ui","client_name":"test",`
 	for _, tc := range []struct {
 		folder, extra string
 		count         int
@@ -366,7 +366,7 @@ func TestOrganizePhotoTargetsAndQueuedUndo(t *testing.T) {
 	rating := 2
 	for _, n := range []int{1000, 1001} {
 		t.Run(fmt.Sprintf("limit-%d", n), func(t *testing.T) {
-			req := api.UpdatePhotosRequest{TargetWriteRequest: api.TargetWriteRequest{WriteRequest: api.WriteRequest{ClientID: "ui"}, Target: api.Target{PhotoIDs: ids[:n]}}, Rating: &rating}
+			req := api.UpdatePhotosRequest{TargetWriteRequest: api.TargetWriteRequest{WriteRequest: api.WriteRequest{ClientID: "ui", ClientName: "test"}, Target: api.Target{PhotoIDs: ids[:n]}}, Rating: &rating}
 			raw, err := json.Marshal(req)
 			mustHTTP(t, err)
 			if n == 1001 {
@@ -442,14 +442,14 @@ func TestOrganizeLensSmartAndTagDryRuns(t *testing.T) {
 	for id, name := range map[string]string{"auto": "Example 35mm", "manual": "Example 50mm"} {
 		mustHTTP(t, os.WriteFile(filepath.Join(f.equipmentDir, "lenses", id+".toml"), []byte(fmt.Sprintf("id=%q\nversion=1\nenabled=true\n[match]\nlens_name=%q\n", id, name)), 0600))
 	}
-	_, err := f.app.ReloadEquipment(t.Context(), api.ReloadEquipmentRequest{})
+	_, err := f.app.ReloadEquipment(t.Context(), api.ReloadEquipmentRequest{ClientName: "test"})
 	mustHTTP(t, err)
 	_, err = f.pool.Exec(t.Context(), `INSERT INTO photos(quick_key,lens_name,lens_profile_id) VALUES (decode(repeat('00',32),'hex'),'Example 35mm','auto'); INSERT INTO tags(name) VALUES('a'),('b'); INSERT INTO photo_tags VALUES(1,1)`)
 	mustHTTP(t, err)
 	for i, tc := range []struct{ body, override, effective string }{{`"manual"`, "manual", "manual"}, {`null`, "", "auto"}} {
 		t.Run(tc.effective, func(t *testing.T) {
 			var batch api.BatchResult
-			f.json(t, "POST", "/photos/lens-profile", `{"client_id":"ui","target":{"photo_ids":[1]},"profile_id":`+tc.body+`}`, 200, &batch)
+			f.json(t, "POST", "/photos/lens-profile", `{"client_id":"ui","client_name":"test","target":{"photo_ids":[1]},"profile_id":`+tc.body+`}`, 200, &batch)
 			if batch.Applied != 1 || !slices.Equal(batch.Items, []api.BatchItem{{PhotoID: 1, Status: "applied"}}) {
 				t.Fatal(batch)
 			}
@@ -461,13 +461,13 @@ func TestOrganizeLensSmartAndTagDryRuns(t *testing.T) {
 		})
 	}
 	var saved api.UpdateCollectionResult
-	f.json(t, "POST", "/collections/update", `{"client_id":"ui","action":"create","name":"Live","kind":"smart","filter":{"version":1,"rating":{"op":"gte","value":3}}}`, 200, &saved)
+	f.json(t, "POST", "/collections/update", `{"client_id":"ui","client_name":"test","action":"create","name":"Live","kind":"smart","filter":{"version":1,"rating":{"op":"gte","value":3}}}`, 200, &saved)
 	if saved.Collection == nil || saved.Collection.Filter == nil || saved.Collection.Filter.Rating.Value != 3 {
 		t.Fatal(saved)
 	}
 	for _, rating := range []int{0, 4} {
 		var batch api.BatchResult
-		f.json(t, "POST", "/photos/update", fmt.Sprintf(`{"client_id":"ui","target":{"photo_ids":[1]},"rating":%d}`, rating), 200, &batch)
+		f.json(t, "POST", "/photos/update", fmt.Sprintf(`{"client_id":"ui","client_name":"test","target":{"photo_ids":[1]},"rating":%d}`, rating), 200, &batch)
 		if batch.Applied != min(rating, 1) {
 			t.Fatal(batch)
 		}
@@ -483,7 +483,7 @@ func TestOrganizeLensSmartAndTagDryRuns(t *testing.T) {
 	}
 	for _, action := range []string{`"action":"rename","name":"changed"`, `"action":"merge","destination_id":2`, `"action":"delete"`} {
 		var got api.UpdateTagResult
-		f.json(t, "POST", "/tags/update", `{"client_id":"ui","tag_id":1,"dry_run":true,`+action+`}`, 200, &got)
+		f.json(t, "POST", "/tags/update", `{"client_id":"ui","client_name":"test","tag_id":1,"dry_run":true,`+action+`}`, 200, &got)
 		if got.Count != 1 {
 			t.Fatal(got)
 		}
@@ -499,7 +499,7 @@ func TestOrganizeConcurrentReplayContinuationAndOverlap(t *testing.T) {
 	f := organizeFixture(t)
 	_, err := f.pool.Exec(t.Context(), `INSERT INTO photos(quick_key) SELECT decode(repeat('00',32),'hex') FROM generate_series(1,2)`)
 	mustHTTP(t, err)
-	body := `{"client_id":"one","change_id":"cafe0000-0000-0000-0000-000000000001","target":{"photo_ids":[1]},"rating":3}`
+	body := `{"client_id":"one","client_name":"one","change_id":"cafe0000-0000-0000-0000-000000000001","target":{"photo_ids":[1]},"rating":3}`
 	start := make(chan struct{})
 	var wg sync.WaitGroup
 	var responses [2]*httptest.ResponseRecorder
@@ -519,17 +519,17 @@ func TestOrganizeConcurrentReplayContinuationAndOverlap(t *testing.T) {
 		t.Fatal(original)
 	}
 	var next api.BatchResult
-	f.json(t, "POST", "/photos/update", fmt.Sprintf(`{"client_id":"one","operation_id":%d,"target":{"photo_ids":[2]},"rating":3}`, original.OperationID), 200, &next)
+	f.json(t, "POST", "/photos/update", fmt.Sprintf(`{"client_id":"one","client_name":"one","operation_id":%d,"target":{"photo_ids":[2]},"rating":3}`, original.OperationID), 200, &next)
 	if next.OperationID != original.OperationID || next.Applied != 1 || !slices.Equal(next.Items, []api.BatchItem{{PhotoID: 2, Status: "applied"}}) {
 		t.Fatal(next)
 	}
 	var other api.BatchResult
-	f.json(t, "POST", "/photos/update", `{"client_id":"two","target":{"photo_ids":[1]},"rating":4}`, 200, &other)
+	f.json(t, "POST", "/photos/update", `{"client_id":"two","client_name":"two","target":{"photo_ids":[1]},"rating":4}`, 200, &other)
 	if other.Applied != 1 || other.OperationID == original.OperationID {
 		t.Fatal(other)
 	}
 	var undone api.BatchResult
-	f.json(t, "POST", fmt.Sprintf("/operations/%d/undo", original.OperationID), `{"client_id":"one"}`, 200, &undone)
+	f.json(t, "POST", fmt.Sprintf("/operations/%d/undo", original.OperationID), `{"client_id":"one","client_name":"one"}`, 200, &undone)
 	want := []api.BatchItem{{PhotoID: 1, Status: "skipped", Reason: "changed elsewhere: rating"}, {PhotoID: 2, Status: "applied"}}
 	if undone.OperationID != original.OperationID || undone.Applied != 1 || undone.Skipped != 1 || undone.Failed != 0 || !slices.Equal(undone.Items, want) {
 		t.Fatal(undone)

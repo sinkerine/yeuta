@@ -274,3 +274,184 @@ func TestFilterPlans(t *testing.T) {
 		})
 	}
 }
+
+func TestSavedFilterMissingSource(t *testing.T) {
+	ctx := t.Context()
+	pool := filterFixture(t)
+
+	assertErrorCode := func(err error, want api.ErrorCode) {
+		t.Helper()
+		var apiErr api.Error
+		if !errors.As(err, &apiErr) || apiErr.Code != want {
+			t.Fatalf("got error %v, want code %q", err, want)
+		}
+	}
+
+	// Create a smart collection referencing manual collection 1, then delete manual collection 1.
+	smartManualID := int64(10)
+	if _, err := pool.Exec(ctx, `INSERT INTO collections(id,name,kind,filter) VALUES($1,'FromManual','smart','{"version":1,"source":{"collection_id":1}}')`, smartManualID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM collections WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+
+	// Saved filter whose manual collection is gone matches no photos in SearchPhotos and GetFilterValues.
+	got, err := SearchPhotos(ctx, pool, api.SearchPhotosRequest{
+		Filter: api.Filter{Version: api.FilterVersion, Source: &api.FilterSource{CollectionID: &smartManualID}},
+	})
+	if err != nil {
+		t.Fatalf("SearchPhotos on smart collection with deleted manual source: %v", err)
+	}
+	if got.Total != 0 || len(got.PhotoIDs) != 0 {
+		t.Fatalf("SearchPhotos = %+v, want 0 photos", got)
+	}
+	facets, err := GetFilterValues(ctx, pool, api.GetFilterValuesRequest{
+		Filter: api.Filter{Version: api.FilterVersion, Source: &api.FilterSource{CollectionID: &smartManualID}},
+		Field:  "flag",
+	})
+	if err != nil {
+		t.Fatalf("GetFilterValues on smart collection with deleted manual source: %v", err)
+	}
+	if len(facets.Values) != 0 {
+		t.Fatalf("GetFilterValues = %+v, want empty", facets.Values)
+	}
+
+	// Opening the deleted manual collection directly stays not_found.
+	deletedID := int64(1)
+	_, err = SearchPhotos(ctx, pool, api.SearchPhotosRequest{
+		Filter: api.Filter{Version: api.FilterVersion, Source: &api.FilterSource{CollectionID: &deletedID}},
+	})
+	assertErrorCode(err, api.NotFound)
+	_, err = GetFilterValues(ctx, pool, api.GetFilterValuesRequest{
+		Filter: api.Filter{Version: api.FilterVersion, Source: &api.FilterSource{CollectionID: &deletedID}},
+		Field:  "flag",
+	})
+	assertErrorCode(err, api.NotFound)
+
+	// ValidateFilter (smart collection creation) with a missing collection_id stays not_found.
+	err = filterSnapshot(ctx, pool, func(tx pgx.Tx) error {
+		return ValidateFilter(ctx, tx, api.Filter{
+			Version: api.FilterVersion,
+			Source:  &api.FilterSource{CollectionID: &deletedID},
+		})
+	})
+	assertErrorCode(err, api.NotFound)
+
+	// Saved filter whose folder source root is gone also matches no photos.
+	smartFolderID := int64(11)
+	if _, err := pool.Exec(ctx, `INSERT INTO collections(id,name,kind,filter) VALUES($1,'FromGoneRoot','smart','{"version":1,"source":{"folder":{"root":"missing_root","path":".","recursive":true}}}')`, smartFolderID); err != nil {
+		t.Fatal(err)
+	}
+	got, err = SearchPhotos(ctx, pool, api.SearchPhotosRequest{
+		Filter: api.Filter{Version: api.FilterVersion, Source: &api.FilterSource{CollectionID: &smartFolderID}},
+	})
+	if err != nil {
+		t.Fatalf("SearchPhotos on smart collection with missing folder root: %v", err)
+	}
+	if got.Total != 0 || len(got.PhotoIDs) != 0 {
+		t.Fatalf("SearchPhotos (missing root) = %+v, want 0 photos", got)
+	}
+	facets, err = GetFilterValues(ctx, pool, api.GetFilterValuesRequest{
+		Filter: api.Filter{Version: api.FilterVersion, Source: &api.FilterSource{CollectionID: &smartFolderID}},
+		Field:  "camera",
+	})
+	if err != nil {
+		t.Fatalf("GetFilterValues on smart collection with missing folder root: %v", err)
+	}
+	if len(facets.Values) != 0 {
+		t.Fatalf("GetFilterValues (missing root) = %+v, want empty", facets.Values)
+	}
+}
+
+func TestFilterRejectsUnknownEnumsAndNUL(t *testing.T) {
+	ctx := t.Context()
+	pool := filterFixture(t)
+
+	cases := []struct {
+		name       string
+		filter     api.Filter
+		facetField string // Also check facets with this field omitted.
+	}{
+		{
+			name:       "unknown_flag",
+			filter:     api.Filter{Version: api.FilterVersion, Flag: []api.Flag{"bogus"}},
+			facetField: "flag",
+		},
+		{
+			name:       "unknown_color_label",
+			filter:     api.Filter{Version: api.FilterVersion, ColorLabel: []api.ColorLabel{"magenta"}},
+			facetField: "color_label",
+		},
+		{
+			name:       "nul_text_query",
+			filter:     api.Filter{Version: api.FilterVersion, Text: &api.TextFilter{Query: "abc\x00def"}},
+			facetField: "camera",
+		},
+		{
+			name:       "nul_camera",
+			filter:     api.Filter{Version: api.FilterVersion, Camera: []string{"Sony\x00A7"}},
+			facetField: "camera",
+		},
+		{
+			name:       "nul_lens",
+			filter:     api.Filter{Version: api.FilterVersion, Lens: []string{"FE\x0035mm"}},
+			facetField: "lens",
+		},
+		{
+			name:       "nul_tag",
+			filter:     api.Filter{Version: api.FilterVersion, Tag: []string{"land\x00scape"}},
+			facetField: "tag",
+		},
+		{
+			name:       "nul_location_on",
+			filter:     api.Filter{Version: api.FilterVersion, Location: &api.LocationFilter{On: []string{"srv\x001"}}},
+			facetField: "location",
+		},
+		{
+			name:       "nul_location_not_on",
+			filter:     api.Filter{Version: api.FilterVersion, Location: &api.LocationFilter{NotOn: []string{"srv\x002"}}},
+			facetField: "location",
+		},
+		{
+			name:       "nul_folder_root",
+			filter:     api.Filter{Version: api.FilterVersion, Source: &api.FilterSource{Folder: &api.FolderRef{Root: "photos\x00", Path: "."}}},
+			facetField: "camera",
+		},
+		{
+			name:       "nul_folder_path",
+			filter:     api.Filter{Version: api.FilterVersion, Source: &api.FilterSource{Folder: &api.FolderRef{Root: "photos", Path: "sub\x00dir"}}},
+			facetField: "camera",
+		},
+	}
+
+	assertInvalid := func(t *testing.T, label string, err error) {
+		t.Helper()
+		var apiErr api.Error
+		if !errors.As(err, &apiErr) || apiErr.Code != api.InvalidArgument {
+			t.Errorf("%s: got err=%v, want api.Error{Code: invalid_argument}", label, err)
+		}
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := SearchPhotos(ctx, pool, api.SearchPhotosRequest{Filter: tc.filter})
+			assertInvalid(t, "SearchPhotos", err)
+
+			// Facets with the field itself omitted must still reject invalid values.
+			_, err = GetFilterValues(ctx, pool, api.GetFilterValuesRequest{Filter: tc.filter, Field: tc.facetField})
+			assertInvalid(t, "GetFilterValues(omit="+tc.facetField+")", err)
+
+			// Facets on a different field must also reject invalid values.
+			otherField := "rating"
+			_, err = GetFilterValues(ctx, pool, api.GetFilterValuesRequest{Filter: tc.filter, Field: otherField})
+			assertInvalid(t, "GetFilterValues(omit="+otherField+")", err)
+
+			// Saved filter validation on smart collection creation.
+			err = filterSnapshot(ctx, pool, func(tx pgx.Tx) error {
+				return ValidateFilter(ctx, tx, tc.filter)
+			})
+			assertInvalid(t, "ValidateFilter", err)
+		})
+	}
+}

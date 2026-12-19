@@ -1,8 +1,62 @@
 # Yeuta
 
+Yeuta is a self-hosted RAW photo catalog and editor consisting of a PostgreSQL-backed server (`yeutad`), a native desktop client (`yeuta`), and a bundled browser client. In Phase 1, Yeuta supports watching photo folders, cataloging Sony ARW metadata and embedded previews, fast keyboard culling, filtering and faceted search, manual and smart collections, drag-and-drop uploads, batch operations with undo/redo, equipment profile inspection, and a shared HTTP + MCP API. Non-destructive RAW development and export arrive in later phases.
+
+## Watching folders before photos appear
+
+Configured roots are not scanned automatically: photos appear in the catalog only after their folder is watched.
+
+1. Open the Yeuta web or desktop client and look under **Folders** in the left sidebar.
+2. Click the root or subfolder that holds your photos.
+3. Click **Watch** under that selected folder.
+4. `yeutad` starts a scan job (visible under **Browse jobs**); once it finishes, the folder's photos appear in **All photos** and in that folder view.
+
+Watching a folder covers its subfolders automatically; covered subfolders show **Rescan** instead of **Watch**.
+
+## Running without Docker
+
+Enter the pinned toolchain shell first:
+
+```sh
+nix develop
+```
+
+### Quick demo (`just dev`)
+
+To try Yeuta immediately with a temporary local PostgreSQL instance, generated sample ARW photos, `yeutad` (with the bundled web client), and the desktop client:
+
+```sh
+just dev
+```
+
+Set `YEUTA_DEV_PORT` to use a port other than `8484`. After the window opens, watch the `generated` folder in the sidebar to catalog the sample photos.
+
+### Real server and desktop client
+
+1. Build `yeutad` (with the bundled web client) and the desktop client `yeuta`:
+
+```sh
+just build-server
+CGO_ENABLED=0 go build -o "$YEUTA_SCRATCH/web-build/yeuta" ./cmd/yeuta
+```
+
+2. Prepare a PostgreSQL database, a mode-`0600` file containing its connection string (for example `postgres://yeuta:CHANGE_ME@127.0.0.1:5432/yeuta?sslmode=disable`), directories for photos, uploads, cache, data, and equipment, and a `server.toml` (see [Configuration](#configuration) below).
+
+3. Start the server (stop cleanly with `Ctrl+C` or `SIGTERM`):
+
+```sh
+"$YEUTA_SCRATCH/web-build/yeutad" -config /path/to/server.toml
+```
+
+4. Open `http://127.0.0.1:8484` in a browser or launch the desktop client:
+
+```sh
+"$YEUTA_SCRATCH/web-build/yeuta" -server http://127.0.0.1:8484
+```
+
 ## Running `yeutad` in Docker
 
-The `Dockerfile` builds `yeutad` with the bundled `js/wasm` web client from the local checkout (`CGO_ENABLED=0`). No configuration or credentials are baked into the image; mount your configuration, database URL file, and storage directories at runtime.
+The `Dockerfile` builds `yeutad` with the bundled `js/wasm` web client from the local checkout (`CGO_ENABLED=0`). No configuration or credentials are baked into the image; mount your configuration, database URL file, and storage directories at runtime. The image also includes `/usr/local/share/yeuta/LICENSE` and `/usr/local/share/yeuta/THIRD_PARTY_NOTICES.txt` (also served at `/LICENSE` and `/THIRD_PARTY_NOTICES.txt` alongside the web client).
 
 ### Build
 
@@ -47,10 +101,19 @@ path = "/srv/exports"
 
 ### Run
 
-The container runs as a non-root user (`65532:65532`) by default. Pass `--user "$(id -u):$(id -g)"` so mounted photo, upload, cache, and data directories keep their host owner:
+Create a dedicated Docker network and run PostgreSQL alongside `yeutad` (or connect `yeutad` to your existing PostgreSQL network):
 
 ```sh
-docker run --rm --name yeutad \
+docker network create yeuta-net
+docker run -d --name yeuta-postgres --network yeuta-net \
+  -e POSTGRES_USER=yeuta -e POSTGRES_PASSWORD=CHANGE_ME -e POSTGRES_DB=yeuta \
+  postgres:18
+```
+
+The `yeutad` container runs as a non-root user (`65532:65532`) by default. Pass `--user "$(id -u):$(id -g)"` so mounted photo, upload, cache, and data directories keep their host owner:
+
+```sh
+docker run --rm --name yeutad --network yeuta-net \
   --user "$(id -u):$(id -g)" \
   -p 127.0.0.1:8484:8484 \
   -v /path/to/config/server.toml:/etc/yeuta/server.toml:ro \

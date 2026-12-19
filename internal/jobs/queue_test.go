@@ -265,3 +265,34 @@ func TestEnqueueOnce(t *testing.T) {
 	}
 	check(true)
 }
+
+// Mutation JOB-02: drop attempts=$2 fencing check in LockCheckpoint.
+func TestLockCheckpointFencesStaleAttempt(t *testing.T) {
+	queue, pool, _ := openQueue(t)
+	ctx := t.Context()
+	id := enqueue(t, queue, 0)
+	attempt1 := claim(t, queue, id, 1)
+	expire(t, pool, id)
+	attempt2 := claim(t, queue, id, 2)
+
+	// Stale attempt 1 must be fenced with ErrLeaseLost even while attempt 2 holds a live lease.
+	tx1, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = LockCheckpoint(ctx, tx1, attempt1)
+	_ = tx1.Rollback(ctx)
+	if !errors.Is(err, ErrLeaseLost) {
+		t.Fatalf("LockCheckpoint(stale attempt 1) err = %v, want ErrLeaseLost", err)
+	}
+
+	// Active attempt 2 must succeed.
+	tx2, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx2.Rollback(ctx) }()
+	if _, cancelled, err := LockCheckpoint(ctx, tx2, attempt2); err != nil || cancelled {
+		t.Fatalf("LockCheckpoint(active attempt 2) = cancelled=%v err=%v, want false, nil", cancelled, err)
+	}
+}

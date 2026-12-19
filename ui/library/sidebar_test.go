@@ -3,14 +3,14 @@ package library
 import (
 	"context"
 	"reflect"
+	"sync"
+	"testing"
 	"time"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/sinkerine/yeuta/client"
-	"testing"
-
 	"github.com/sinkerine/yeuta/api"
+	"github.com/sinkerine/yeuta/client"
 )
 
 // Mutation: clear the existing facets when changing source or keep a manual
@@ -202,6 +202,181 @@ func TestSidebarMountedPhotoDrops(t *testing.T) {
 				case <-time.After(time.Second):
 					t.Fatal("no tag update")
 				}
+			}
+		})
+	}
+}
+
+type sidebarRedoAPI struct {
+	sidebarTesterAPI
+	mu        sync.Mutex
+	opState   string
+	reversals chan api.UndoOperationRequest
+}
+
+func (*sidebarRedoAPI) Owns(ev api.ChangeEvent) bool { return ev.ClientID == "mine" }
+
+func (*sidebarRedoAPI) SearchPhotos(_ context.Context, _ api.SearchPhotosRequest, onPart func(api.PhotoSearchPart) error) error {
+	return onPart(api.PhotoSearchPart{PhotoIDs: []int64{1}, Total: 1})
+}
+
+func (a *sidebarRedoAPI) ListOperations(context.Context, int64, int) (api.ListOperationsResult, error) {
+	a.mu.Lock()
+	state := a.opState
+	a.mu.Unlock()
+	return api.ListOperationsResult{Operations: []api.Operation{{ID: 77, ClientID: "mine", State: state}}}, nil
+}
+
+func (a *sidebarRedoAPI) UndoOperation(_ context.Context, req api.UndoOperationRequest) (api.BatchResult, error) {
+	a.mu.Lock()
+	if req.Redo {
+		a.opState = "applied"
+	} else {
+		a.opState = "undone"
+	}
+	a.mu.Unlock()
+	a.reversals <- req
+	return api.BatchResult{OperationID: req.UndoOperationID, Applied: 1}, nil
+}
+
+func (a *sidebarRedoAPI) UpdateCollection(_ context.Context, req api.UpdateCollectionRequest, _ int) (client.ActionResult, error) {
+	return client.ActionResult{Collection: &api.UpdateCollectionResult{Count: 3}}, nil
+}
+
+func (a *sidebarRedoAPI) UpdateTag(_ context.Context, req api.UpdateTagRequest) (api.UpdateTagResult, error) {
+	return api.UpdateTagResult{Count: 4}, nil
+}
+
+// Mutation: increment editGeneration unconditionally on DryRun in
+// sidebarActions.collection or sidebarActions.tag, or never increment on real writes.
+func TestSidebarDryRunCancelPreservesRedoAndRealWriteClearsIt(t *testing.T) {
+	cases := []struct {
+		name         string
+		selectLabel  string
+		inputLabel   string
+		inputText    string
+		actionButton string
+		confirmText  string
+		confirm      bool
+		doneText     string
+	}{
+		{"collection_rename_cancel", "Manual set", "New collection name", "Renamed set", "Rename collection", "rename collection affecting 3 photos?", false, ""},
+		{"collection_delete_cancel", "Manual set", "", "", "Delete collection", "delete collection affecting 3 photos?", false, ""},
+		{"tag_rename_cancel", "Proof tag", "New tag name", "Renamed tag", "Rename tag", "rename tag affecting 4 photos?", false, ""},
+		{"tag_delete_cancel", "Proof tag", "", "", "Delete tag", "delete tag affecting 4 photos?", false, ""},
+		{"collection_delete_confirm_clears_redo", "Manual set", "", "", "Delete collection", "delete collection affecting 3 photos?", true, "Collection updated"},
+		{"tag_delete_confirm_clears_redo", "Proof tag", "", "", "Delete tag", "delete tag affecting 4 photos?", true, "Tag updated"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			apiStub := &sidebarRedoAPI{opState: "applied", reversals: make(chan api.UndoOperationRequest, 4)}
+			callbacks := make(chan func(), 32)
+			m := NewModel(t.Context(), apiStub, func(f func()) { callbacks <- f })
+			m.state.Set(State{Loaded: true, Connection: client.Connected, QueryRevision: 1})
+			view := ui.NewTester(func() {
+				ui.Row().Style(style.Height(style.Fill)).Children(func() {
+					ui.Column().Style(style.Width(280), style.Height(style.Fill)).Children(func() {
+						SidebarWithNavigation(m, NewDetailsNavigation(), nil)
+					})
+					ui.Column().Style(style.Width(520), style.Height(style.Fill)).Children(func() {
+						Batch(m)
+					})
+				})
+			}, 840, 760)
+			defer view.Close()
+
+			drain := func() {
+				for len(callbacks) > 0 {
+					(<-callbacks)()
+					view.Frame()
+				}
+			}
+
+			detailsTestWait(t, view, callbacks, tc.selectLabel)
+
+			// 1. Undo an operation so redoOrder has [77].
+			if err := view.Click("Undo"); err != nil {
+				t.Fatalf("click Undo: %v", err)
+			}
+			select {
+			case req := <-apiStub.reversals:
+				if req.Redo || req.UndoOperationID != 77 {
+					t.Fatalf("unexpected undo req: %+v", req)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("timed out waiting for undo")
+			}
+			detailsTestWait(t, view, callbacks, "1 applied · 0 skipped · 0 failed")
+			drain()
+
+			// 2. Select collection or tag and trigger dry-run rename/delete.
+			if err := view.Click(tc.selectLabel); err != nil {
+				t.Fatalf("click %q: %v", tc.selectLabel, err)
+			}
+			detailsTestWait(t, view, callbacks, tc.actionButton)
+			detailsTestWait(t, view, callbacks, "Redo")
+			drain()
+			if tc.inputLabel != "" {
+				if err := view.Click(tc.inputLabel); err != nil {
+					t.Fatalf("click input %q: %v", tc.inputLabel, err)
+				}
+				view.Type(tc.inputText)
+				view.Frame()
+			}
+			if err := view.Click(tc.actionButton); err != nil {
+				t.Fatalf("click %q: %v", tc.actionButton, err)
+			}
+			detailsTestWait(t, view, callbacks, tc.confirmText)
+			drain()
+
+			// 3. Cancel or Confirm.
+			if !tc.confirm {
+				if err := view.Click("Cancel"); err != nil {
+					t.Fatalf("click Cancel: %v", err)
+				}
+				view.Frame()
+				drain()
+
+				// 4a. Redo must still succeed.
+				if err := view.Click("Redo"); err != nil {
+					t.Fatalf("click Redo: %v", err)
+				}
+				select {
+				case req := <-apiStub.reversals:
+					if !req.Redo || req.UndoOperationID != 77 {
+						t.Fatalf("unexpected redo req: %+v", req)
+					}
+				case <-time.After(time.Second):
+					t.Fatalf("redo did not run after dry-run cancel; texts=%v", view.Texts())
+				}
+				drain()
+				if view.HasExactText("no operations to redo") {
+					t.Fatalf("unexpected no operations to redo after cancel")
+				}
+				return
+			}
+
+			if err := view.Click("Confirm"); err != nil {
+				t.Fatalf("click Confirm: %v", err)
+			}
+			detailsTestWait(t, view, callbacks, tc.doneText)
+			detailsTestWait(t, view, callbacks, "Redo")
+			drain()
+
+			// 4b. Real write must have cleared redo.
+			if err := view.Click("Redo"); err != nil {
+				t.Fatalf("click Redo after real write: %v", err)
+			}
+			view.Frame()
+			drain()
+			if !view.HasExactText("no operations to redo") {
+				t.Fatalf("expected 'no operations to redo' after real write; texts=%v", view.Texts())
+			}
+			select {
+			case req := <-apiStub.reversals:
+				t.Fatalf("redo should not have run after real write: %+v", req)
+			default:
 			}
 		})
 	}

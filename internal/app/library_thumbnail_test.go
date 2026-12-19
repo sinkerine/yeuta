@@ -294,3 +294,52 @@ func TestGetThumbnailOneCancellationDoesNotInterruptAnotherWaiter(t *testing.T) 
 		t.Fatalf("render opened original %d times", opens.Load())
 	}
 }
+
+type changingStatOriginal struct {
+	*os.File
+	calls int
+}
+
+type shiftedFileInfo struct {
+	os.FileInfo
+	sizeDelta int64
+	timeDelta time.Duration
+}
+
+func (s shiftedFileInfo) Size() int64        { return s.FileInfo.Size() + s.sizeDelta }
+func (s shiftedFileInfo) ModTime() time.Time { return s.FileInfo.ModTime().Add(s.timeDelta) }
+
+func (c *changingStatOriginal) Stat() (os.FileInfo, error) {
+	st, err := c.File.Stat()
+	if err != nil {
+		return nil, err
+	}
+	c.calls++
+	if c.calls >= 2 {
+		return shiftedFileInfo{FileInfo: st, timeDelta: time.Second}, nil
+	}
+	return st, nil
+}
+
+// Mutation APP-14: skip post-read stat verification that original did not change during preview extraction.
+func TestThumbnailFromOriginalRejectsPostReadChange(t *testing.T) {
+	raw, err := fixtures.SyntheticARW(19, fixtures.ValidARW)
+	thumbnailMust(t, err)
+	dir := t.TempDir()
+	thumbnailMust(t, os.WriteFile(filepath.Join(dir, "shot.arw"), raw, 0600))
+	root, err := os.OpenRoot(dir)
+	thumbnailMust(t, err)
+	t.Cleanup(func() { _ = root.Close() })
+	f, err := root.Open("shot.arw")
+	thumbnailMust(t, err)
+	defer func() { _ = f.Close() }()
+	st, err := f.Stat()
+	thumbnailMust(t, err)
+
+	wrapped := &changingStatOriginal{File: f}
+	source := thumbnailVersion{Size: st.Size(), MTime: st.ModTime().Truncate(time.Microsecond)}
+	_, err = thumbnailFromOriginal(wrapped, source)
+	if !errors.Is(err, ingest.ErrOriginalChanged) {
+		t.Fatalf("thumbnailFromOriginal err = %v, want ErrOriginalChanged", err)
+	}
+}

@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -460,5 +462,129 @@ func TestBatchResultsReadMountedFailuresFirst(t *testing.T) {
 	applied, otherOK := view.Find("generated-1.arw: applied")
 	if !ok || !otherOK || fail.Y >= applied.Y {
 		t.Fatalf("failed row not before applied row: %v %v", fail, applied)
+	}
+}
+
+// Mutation: call target(model.State()) inside Batch's disabled() closure or
+// ignore Loaded / false-only selection entries.
+func TestBatchDisabledZeroAllocAndExactTarget(t *testing.T) {
+	largeSel := make(map[int64]bool, 20_000)
+	for i := int64(1); i <= 20_000; i++ {
+		largeSel[i] = true
+	}
+	largeState := State{Loaded: true, Selection: largeSel}
+	if !batchHasTarget(largeState, false) {
+		t.Fatal("expected large selection to have target")
+	}
+	if allocs := testing.AllocsPerRun(50, func() {
+		if !batchHasTarget(largeState, false) {
+			t.Fatal("unexpected false")
+		}
+	}); allocs != 0 {
+		t.Fatalf("batchHasTarget allocated %.1f times per call, want 0", allocs)
+	}
+
+	for _, tc := range []struct {
+		name       string
+		state      State
+		folderMode bool
+		want       bool
+	}{
+		{"empty_selection", State{Loaded: true, Selection: map[int64]bool{}}, false, false},
+		{"false_only_selection", State{Loaded: true, Selection: map[int64]bool{1: false, 2: false}}, false, false},
+		{"unloaded_query", State{Loaded: false, Selection: map[int64]bool{1: true}}, false, false},
+		{"loaded_with_true", State{Loaded: true, Selection: map[int64]bool{1: false, 2: true}}, false, true},
+		{"folder_mode_without_loaded", State{Loaded: false, Filter: api.Filter{Source: &api.FilterSource{Folder: &api.FolderRef{Root: "r", Path: "."}}}}, true, true},
+	} {
+		if got := batchHasTarget(tc.state, tc.folderMode); got != tc.want {
+			t.Errorf("%s: batchHasTarget=%v, want %v", tc.name, got, tc.want)
+		}
+	}
+
+	callbacks := make(chan func(), 20)
+	service := &batchTesterAPI{writes: make(chan api.UpdatePhotosRequest, 4), reversals: make(chan api.UndoOperationRequest, 4)}
+	model := NewModel(t.Context(), service, func(f func()) { callbacks <- f })
+	model.state.Set(State{Loaded: true, QueryRevision: 1})
+	view := ui.NewTester(func() { Batch(model) }, 900, 570)
+	defer view.Close()
+
+	if err := view.Click("Batch actions"); err != nil {
+		t.Fatalf("expand batch actions: %v", err)
+	}
+	view.Frame()
+
+	assertDisabled := func(label string, s State) {
+		t.Helper()
+		model.state.Set(s)
+		view.Frame()
+		_ = view.Click("Set rating")
+		view.Frame()
+		select {
+		case req := <-service.writes:
+			t.Fatalf("%s: expected Set rating disabled, got write %+v", label, req)
+		default:
+		}
+	}
+
+	assertDisabled("empty selection", State{Loaded: true, QueryRevision: 1, Selection: map[int64]bool{}})
+	assertDisabled("false-only selection", State{Loaded: true, QueryRevision: 1, Selection: map[int64]bool{4: false, 9: false}})
+	assertDisabled("unloaded query", State{Loaded: false, QueryRevision: 1, Selection: map[int64]bool{5: true, 2: true}})
+
+	// Loaded selection with true entries enables Set rating and start() sends exact sorted IDs.
+	model.state.Set(State{Loaded: true, QueryRevision: 1, Selection: map[int64]bool{5: true, 2: true, 9: false}})
+	view.Frame()
+	if err := view.Click("Set rating"); err != nil {
+		t.Fatalf("click enabled Set rating: %v", err)
+	}
+	select {
+	case req := <-service.writes:
+		if !slices.Equal(req.Target.PhotoIDs, []int64{2, 5}) {
+			t.Fatalf("start() sent PhotoIDs=%v, want [2 5]", req.Target.PhotoIDs)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("expected Set rating write")
+	}
+	for len(callbacks) > 0 {
+		(<-callbacks)()
+		view.Frame()
+	}
+
+	// With 20,000 selected photos and Batch actions open, updating state must not
+	// allocate a 20,000-element target slice (160 KiB per button) in disabled().
+	model.state.Set(State{Loaded: true, QueryRevision: 2, Selection: largeSel, ActiveID: 1})
+	view.Frame()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	s := model.Snapshot()
+	s.ActiveID = 2
+	model.state.Set(s)
+	view.Frame()
+	runtime.ReadMemStats(&after)
+	if allocated := after.TotalAlloc - before.TotalAlloc; allocated >= 160_000 {
+		t.Fatalf("frame with 20,000 selected allocated %d bytes (>= 160000); disabled() must not build target slice", allocated)
+	}
+}
+
+type batchChangingPreviewAPI struct {
+	API
+	pages map[int]api.TargetPreview
+}
+
+func (a batchChangingPreviewAPI) UpdatePhotos(_ context.Context, _ api.UpdatePhotosRequest, offset int) (client.ActionResult, error) {
+	p := a.pages[offset]
+	return client.ActionResult{Preview: &p}, nil
+}
+
+// Mutation UIL-05: skip folder-change count consistency check across multi-page removal preview.
+func TestBatchPreviewRemovalRejectsFolderCountChange(t *testing.T) {
+	service := batchChangingPreviewAPI{
+		pages: map[int]api.TargetPreview{
+			0: {Count: 3, PhotoIDs: []int64{1, 2}, FileNames: []string{"a.arw", "b.arw"}},
+			2: {Count: 2, PhotoIDs: []int64{3}, FileNames: []string{"c.arw"}},
+		},
+	}
+	_, err := batchPreviewRemoval(t.Context(), service, api.Target{Folder: &api.FolderRef{Root: "photos", Path: "."}})
+	if err == nil || !strings.Contains(err.Error(), "folder changed during preview") {
+		t.Fatalf("batchPreviewRemoval err = %v, want folder changed during preview", err)
 	}
 }

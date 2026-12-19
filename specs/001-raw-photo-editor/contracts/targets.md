@@ -16,7 +16,7 @@ How a request names the photos it works on. UI and agents use the same type.
 
 ## Rules
 
-- Exactly one of `photo_ids` and `folder` is required. A missing or empty target is an error and never means the whole library. The root itself is named with `"path": ""`.
+- Exactly one of `photo_ids` and `folder` is required. A missing or empty target is an error and never means the whole library. `list_library_folders` returns `"."` for the root, and both `""` and `"."` are accepted.
 - `folder` uses the root's name and a path inside it, as returned by `list_library_folders`. Paths outside a root, unknown folders and wildcards are refused.
 - `recursive` is off by default, so subfolders are included only on request.
 - `filter` is optional, narrows the folder and follows [filter.md](./filter.md) without its `source` field.

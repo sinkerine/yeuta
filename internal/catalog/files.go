@@ -188,10 +188,12 @@ func (f *Files) rootID(ctx context.Context, tx pgx.Tx, name string) (int64, erro
 func observedVersion(ctx context.Context, tx pgx.Tx, rootID int64, o host.Observation) (host.File, error) {
 	file := host.File{Key: o.Key}
 	var hash []byte
-	err := tx.QueryRow(ctx, `SELECT f.id,f.photo_id,f.size,f.mtime,p.content_hash
+	var available bool
+	err := tx.QueryRow(ctx, `SELECT f.id,f.photo_id,f.size,f.mtime,p.content_hash,f.available
   FROM photo_files f JOIN photos p ON p.id=f.photo_id
-  WHERE f.root_id=$1 AND f.rel_path=$2 AND f.size=$3 AND f.mtime=$4 AND p.quick_key=$5 AND f.available
-  FOR UPDATE OF f`, rootID, o.Key.RelPath, o.Size, o.MTime, o.QuickKey[:]).Scan(&file.ID, &file.PhotoID, &file.Size, &file.MTime, &hash)
+  WHERE f.root_id=$1 AND f.rel_path=$2 AND f.size=$3 AND f.mtime=$4 AND p.quick_key=$5
+  AND (f.available OR p.content_hash IS NULL)
+  FOR UPDATE OF f`, rootID, o.Key.RelPath, o.Size, o.MTime, o.QuickKey[:]).Scan(&file.ID, &file.PhotoID, &file.Size, &file.MTime, &hash, &available)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return host.File{}, nil
 	}
@@ -208,10 +210,21 @@ func observedVersion(ctx context.Context, tx pgx.Tx, rootID int64, o host.Observ
 				return host.File{}, err
 			}
 			file.HasContentHash = true
-			if err := recordChange(ctx, tx, api.ChangePhoto, []int64{file.PhotoID}, "content_hash"); err != nil {
-				return host.File{}, err
+			if available {
+				if err := recordChange(ctx, tx, api.ChangePhoto, []int64{file.PhotoID}, "content_hash"); err != nil {
+					return host.File{}, err
+				}
 			}
 		}
+	}
+	if !available {
+		if _, err := tx.Exec(ctx, `UPDATE photo_files SET available=true,last_seen_at=now() WHERE id=$1`, file.ID); err != nil {
+			return host.File{}, err
+		}
+		if err := recordChange(ctx, tx, api.ChangePhoto, []int64{file.PhotoID}); err != nil {
+			return host.File{}, err
+		}
+		return file, nil
 	}
 	_, err = tx.Exec(ctx, `UPDATE photo_files SET last_seen_at=now() WHERE id=$1`, file.ID)
 	return file, err

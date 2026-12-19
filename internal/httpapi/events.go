@@ -28,7 +28,7 @@ func serveEvents(changes *catalog.ChangeListener, heartbeat time.Duration) http.
 		cancel()
 		if err != nil {
 			if ctx.Err() == nil {
-				writeError(w, api.Error{Code: api.Unavailable, Message: "catalog event listener is reconnecting"})
+				writeErrorStatus(w, http.StatusServiceUnavailable, api.Error{Code: api.Unavailable, Message: "catalog event listener is reconnecting"})
 			}
 			return
 		}

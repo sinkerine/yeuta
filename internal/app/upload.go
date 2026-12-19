@@ -59,7 +59,7 @@ func NewUploads(rootName string, root *storage.Root, files host.Catalog, open in
 }
 
 func (u *Uploads) CreateUpload(ctx context.Context, request api.CreateUploadRequest) (api.CreateUploadResult, error) {
-	if err := request.ValidateClientID(); err != nil {
+	if err := request.ValidateWrite(); err != nil {
 		return api.CreateUploadResult{}, err
 	}
 	if err := ctx.Err(); err != nil {

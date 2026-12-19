@@ -14,7 +14,7 @@ import (
 func TestCollectionMembershipAndRevision(t *testing.T) {
 	l, p := operationsFixture(t, 3)
 	ctx := t.Context()
-	w := api.WriteRequest{ClientID: "ui"}
+	w := api.WriteRequest{ClientID: "ui", ClientName: "UI"}
 	rev := int64(0)
 	created, err := l.UpdateCollection(ctx, api.UpdateCollectionRequest{WriteRequest: w, Action: "create", Kind: "manual", Name: " Set "}, "web", 0)
 	operationMust(t, err)
@@ -79,7 +79,7 @@ func TestCollectionMembershipAndRevision(t *testing.T) {
 func TestSmartCollectionIsLiveAndRejectsMembershipChanges(t *testing.T) {
 	l, _ := operationsFixture(t, 2)
 	ctx := t.Context()
-	w := api.WriteRequest{ClientID: "ui"}
+	w := api.WriteRequest{ClientID: "ui", ClientName: "UI"}
 	filter := &api.Filter{Version: 1, Rating: &api.RatingFilter{Op: api.RatingGTE, Value: 3}}
 	req := api.UpdateCollectionRequest{WriteRequest: w, Action: "create", Name: "Picks", Kind: "smart", Filter: filter}
 	smart, err := l.UpdateCollection(ctx, req, "web", 0)
@@ -141,7 +141,7 @@ func TestCollectionTargetJobUsesFrozenIDsAndOneUndo(t *testing.T) {
 	_, err := p.Exec(ctx, `INSERT INTO library_roots(name,path,computer_id) SELECT 'photos','/generated',id FROM computers WHERE kind='server';
  INSERT INTO photo_files(photo_id,root_id,rel_path,file_name,size,mtime) SELECT id,1,'trip/'||id||'.arw',id||'.arw',1,now() FROM photos WHERE id<=1001`)
 	operationMust(t, err)
-	w := api.WriteRequest{ClientID: "ui"}
+	w := api.WriteRequest{ClientID: "ui", ClientName: "UI"}
 	manual, err := l.UpdateCollection(ctx, api.UpdateCollectionRequest{WriteRequest: w, Action: "create", Name: "Trip", Kind: "manual"}, "web", 0)
 	operationMust(t, err)
 	id, rev, limit := manual.Collection.ID, int64(0), 1001

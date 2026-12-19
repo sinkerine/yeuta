@@ -88,15 +88,42 @@ func filteredPhotoIDsQuery(ctx context.Context, tx pgx.Tx, f api.Filter, s *api.
 
 func compilePhotoFilter(ctx context.Context, tx pgx.Tx, f api.Filter, omit string) (photoFilter, error) {
 	q := photoFilter{predicates: []string{"p.state = 'active'"}}
-	err := q.compile(ctx, tx, f, omit, false)
+	err := q.compile(ctx, tx, f, omit, false, false)
 	return q, err
 }
 
-func (q *photoFilter) compile(ctx context.Context, tx pgx.Tx, f api.Filter, omit string, saved bool) error {
+func hasNUL(values ...string) bool {
+	for _, v := range values {
+		if strings.ContainsRune(v, 0) {
+			return true
+		}
+	}
+	return false
+}
+
+func validFlag(v api.Flag) bool {
+	switch v {
+	case api.FlagNone, api.FlagPick, api.FlagReject:
+		return true
+	default:
+		return false
+	}
+}
+
+func validColorLabel(v api.ColorLabel) bool {
+	switch v {
+	case api.ColorNone, api.ColorRed, api.ColorYellow, api.ColorGreen, api.ColorBlue, api.ColorPurple:
+		return true
+	default:
+		return false
+	}
+}
+
+func (q *photoFilter) compile(ctx context.Context, tx pgx.Tx, f api.Filter, omit string, saved, validate bool) error {
 	if f.Version != api.FilterVersion {
 		return invalidFilter(fmt.Sprintf("filter.version must be %d", api.FilterVersion))
 	}
-	if err := q.compileSource(ctx, tx, f.Source, saved); err != nil {
+	if err := q.compileSource(ctx, tx, f.Source, saved, validate); err != nil {
 		return err
 	}
 	if f.Text != nil {
@@ -104,7 +131,7 @@ func (q *photoFilter) compile(ctx context.Context, tx pgx.Tx, f api.Filter, omit
 			return err
 		}
 	}
-	if r := f.Rating; r != nil && omit != "rating" {
+	if r := f.Rating; r != nil {
 		var op string
 		switch r.Op {
 		case api.RatingGTE:
@@ -119,7 +146,22 @@ func (q *photoFilter) compile(ctx context.Context, tx pgx.Tx, f api.Filter, omit
 		if r.Value < api.MinRating || r.Value > api.MaxRating {
 			return invalidFilter("rating must be between 0 and 5")
 		}
-		q.add("p.rating " + op + " " + q.bind(r.Value))
+		if omit != "rating" {
+			q.add("p.rating " + op + " " + q.bind(r.Value))
+		}
+	}
+	for _, v := range f.Flag {
+		if !validFlag(v) {
+			return invalidFilter("unknown flag")
+		}
+	}
+	for _, v := range f.ColorLabel {
+		if !validColorLabel(v) {
+			return invalidFilter("unknown color_label")
+		}
+	}
+	if hasNUL(f.Camera...) || hasNUL(f.Lens...) || hasNUL(f.Tag...) {
+		return invalidFilter("filter string must not contain NUL")
 	}
 	for _, field := range []struct {
 		name, column string
@@ -135,8 +177,8 @@ func (q *photoFilter) compile(ctx context.Context, tx pgx.Tx, f api.Filter, omit
 	if f.Edited != nil && omit != "edited" {
 		q.add("(p.edited_at IS NOT NULL) = " + q.bind(*f.Edited))
 	}
-	if f.Captured != nil && omit != "captured" {
-		if err := q.compileCaptureDates(*f.Captured); err != nil {
+	if f.Captured != nil {
+		if err := q.compileCaptureDates(*f.Captured, omit == "captured"); err != nil {
 			return err
 		}
 	}
@@ -152,7 +194,7 @@ func (q *photoFilter) compile(ctx context.Context, tx pgx.Tx, f api.Filter, omit
 	if omit != "focal_mm" {
 		compileNumberRange(q, "p.focal_mm", f.FocalMM)
 	}
-	if len(f.Orientation) > 0 && omit != "orientation" {
+	if len(f.Orientation) > 0 {
 		values := make([]int16, 0, len(f.Orientation))
 		for _, value := range f.Orientation {
 			switch value {
@@ -166,19 +208,26 @@ func (q *photoFilter) compile(ctx context.Context, tx pgx.Tx, f api.Filter, omit
 				return invalidFilter("unknown orientation")
 			}
 		}
-		q.add("p.orientation = ANY(" + q.bind(values) + "::smallint[])")
+		if omit != "orientation" {
+			q.add("p.orientation = ANY(" + q.bind(values) + "::smallint[])")
+		}
 	}
 	if len(f.Tag) > 0 && omit != "tag" {
 		names := q.bind(f.Tag)
 		q.add("p.id IN (SELECT pt.photo_id FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id WHERE casefold(t.name COLLATE \"pg_unicode_fast\") IN (SELECT casefold(name COLLATE \"pg_unicode_fast\") FROM unnest(" + names + "::text[]) AS n(name)))")
 	}
-	if f.Location != nil && omit != "location" {
-		q.compileLocation(*f.Location)
+	if f.Location != nil {
+		if hasNUL(f.Location.On...) || hasNUL(f.Location.NotOn...) {
+			return invalidFilter("location must not contain NUL")
+		}
+		if omit != "location" {
+			q.compileLocation(*f.Location)
+		}
 	}
 	return nil
 }
 
-func (q *photoFilter) compileSource(ctx context.Context, tx pgx.Tx, source *api.FilterSource, saved bool) error {
+func (q *photoFilter) compileSource(ctx context.Context, tx pgx.Tx, source *api.FilterSource, saved, validate bool) error {
 	if source == nil {
 		return nil
 	}
@@ -196,6 +245,10 @@ func (q *photoFilter) compileSource(ctx context.Context, tx pgx.Tx, source *api.
 	var data []byte
 	err := tx.QueryRow(ctx, `SELECT kind,filter FROM collections WHERE id=$1`, id).Scan(&kind, &data)
 	if errors.Is(err, pgx.ErrNoRows) {
+		if saved && !validate {
+			q.add("false")
+			return nil
+		}
 		return api.Error{Code: api.NotFound, Message: "collection not found"}
 	}
 	if err != nil {
@@ -217,14 +270,14 @@ func (q *photoFilter) compileSource(ctx context.Context, tx pgx.Tx, source *api.
 		return fmt.Errorf("invalid smart collection filter: %w", err)
 	}
 	// Saved predicates define membership in the source, not the active filter bar.
-	return q.compile(ctx, tx, f, "", true)
+	return q.compile(ctx, tx, f, "", true, false)
 }
 
 func (q *photoFilter) compileFolder(folder api.FolderRef) error {
 	if folder.Path == "" {
 		folder.Path = "."
 	}
-	if folder.Root == "" || !fs.ValidPath(folder.Path) || strings.ContainsAny(folder.Path, "\\\x00") {
+	if folder.Root == "" || strings.ContainsRune(folder.Root, 0) || !fs.ValidPath(folder.Path) || strings.ContainsAny(folder.Path, "\\\x00") {
 		return invalidFilter("folder must be a relative path within a library root")
 	}
 	sql := "p.id IN (SELECT f.photo_id FROM photo_files f JOIN library_roots r ON r.id=f.root_id WHERE r.name=" + q.bind(folder.Root)
@@ -241,13 +294,16 @@ func (q *photoFilter) compileFolder(folder api.FolderRef) error {
 	return nil
 }
 
-func (q *photoFilter) compileCaptureDates(d api.CaptureDateRange) error {
+func (q *photoFilter) compileCaptureDates(d api.CaptureDateRange, omit bool) error {
 	for _, bound := range []struct{ date, comparison, suffix string }{{d.From, ">=", ""}, {d.To, "<", " + 1"}} {
 		if bound.date == "" {
 			continue
 		}
 		if _, err := time.Parse(time.DateOnly, bound.date); err != nil {
 			return invalidFilter("capture date must be YYYY-MM-DD")
+		}
+		if omit {
+			continue
 		}
 		// Compare the timestamp directly to preserve index use and include the whole end day.
 		q.add("p.captured_local " + bound.comparison + " (" + q.bind(bound.date) + "::text::date" + bound.suffix + ")")
@@ -280,6 +336,9 @@ var likeEscapes = strings.NewReplacer("!", "!!", "%", "!%", "_", "!_")
 func escapeLike(value string) string { return likeEscapes.Replace(value) }
 
 func (q *photoFilter) compileText(text api.TextFilter) error {
+	if strings.ContainsRune(text.Query, 0) {
+		return invalidFilter("text query must not contain NUL")
+	}
 	fields := text.In
 	if len(fields) == 0 {
 		fields = api.AllTextFields()
@@ -327,5 +386,5 @@ func (q *photoFilter) compileLocation(location api.LocationFilter) {
 // ValidateFilter compiles a saved collection definition without scanning photos.
 func ValidateFilter(ctx context.Context, tx pgx.Tx, filter api.Filter) error {
 	q := photoFilter{}
-	return q.compile(ctx, tx, filter, "", true)
+	return q.compile(ctx, tx, filter, "", true, true)
 }

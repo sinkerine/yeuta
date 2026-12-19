@@ -262,7 +262,9 @@ func (a sidebarActions) collection(req api.UpdateCollectionRequest) {
 		return
 	}
 	a.busy.Set(true)
-	a.model.editGeneration++
+	if !req.DryRun {
+		a.model.editGeneration++
+	}
 	StartAction(a.model, func(ctx context.Context, s API) (client.ActionResult, error) { return s.UpdateCollection(ctx, req, 0) }, func(r client.ActionResult, err error) {
 		if err != nil {
 			a.finish("", err)
@@ -302,7 +304,9 @@ func (a sidebarActions) tag(req api.UpdateTagRequest, former string) {
 		return
 	}
 	a.busy.Set(true)
-	a.model.editGeneration++
+	if !req.DryRun {
+		a.model.editGeneration++
+	}
 	StartAction(a.model, func(ctx context.Context, s API) (api.UpdateTagResult, error) { return s.UpdateTag(ctx, req) }, func(r api.UpdateTagResult, err error) {
 		if err != nil {
 			a.finish("", err)

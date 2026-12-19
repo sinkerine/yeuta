@@ -50,7 +50,7 @@ func TestRegisterUploads(t *testing.T) {
 	}
 	create := func() string {
 		t.Helper()
-		w := post(`{"file_name":"camera.ARW"}`)
+		w := post(`{"client_name":"upload-test","file_name":"camera.ARW"}`)
 		var result api.CreateUploadResult
 		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &result) != nil || result.UploadURL == "" {
 			t.Fatalf("POST=%d %s", w.Code, w.Body)

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -15,12 +16,17 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/sinkerine/yeuta/api"
+	"github.com/sinkerine/yeuta/internal/app"
+	"github.com/sinkerine/yeuta/internal/catalog"
+	"github.com/sinkerine/yeuta/internal/equipment"
+	"github.com/sinkerine/yeuta/internal/storage"
 	"github.com/sinkerine/yeuta/tests/fixtures"
 	"github.com/sinkerine/yeuta/tests/originals"
 	"github.com/sinkerine/yeuta/tests/testdb"
@@ -69,6 +75,7 @@ func TestServerIngestUploadRestartShutdown(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		cfg.Listen = ln.Addr().String()
 		cfg.AllowedHosts = []string{ln.Addr().String()}
 		runCtx, cancel := context.WithCancel(ctx)
 		done := make(chan error, 1)
@@ -384,13 +391,394 @@ func TestDatabaseStartupErrorRedactsConnectionString(t *testing.T) {
 	if err := os.WriteFile(dbFile, []byte(dsn), 0600); err != nil {
 		t.Fatal(err)
 	}
-	cfg := config{DatabaseURLFile: dbFile, CacheDir: t.TempDir(), DataDir: t.TempDir(), EquipmentDir: t.TempDir(), Roots: []rootConfig{{Name: "test", Path: t.TempDir(), UploadTarget: true}}, Ingest: ingestConfig{SettleSeconds: 1, RescanMinutes: 1}}
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
+	cfg := config{Listen: ln.Addr().String(), AllowedHosts: []string{ln.Addr().String()}, DatabaseURLFile: dbFile, CacheDir: t.TempDir(), DataDir: t.TempDir(), EquipmentDir: t.TempDir(), Roots: []rootConfig{{Name: "test", Path: t.TempDir(), UploadTarget: true}}, Ingest: ingestConfig{SettleSeconds: 1, RescanMinutes: 1}}
 	err = runServer(t.Context(), cfg, ln)
 	if err == nil || strings.Contains(err.Error(), password) || strings.Contains(err.Error(), dsn) || !strings.Contains(err.Error(), "connection refused") {
 		t.Fatalf("expected a redacted connection cause; got %v", err)
+	}
+}
+
+func TestStartupCleansInterruptedUploadTemps(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+
+	binPath := filepath.Join(t.TempDir(), "yeutad")
+	build := exec.CommandContext(ctx, "go", "build", "-o", binPath, ".")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build yeutad: %v\n%s", err, out)
+	}
+
+	dsn := testdb.Open(t)
+	dir := t.TempDir()
+	dbFile := filepath.Join(dir, "db-url")
+	if err := os.WriteFile(dbFile, []byte(dsn+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	incoming := filepath.Join(dir, "incoming")
+	equipDir := filepath.Join(dir, "equipment")
+	cacheDir := filepath.Join(dir, "cache")
+	dataDir := filepath.Join(dir, "data")
+	for _, d := range []string{incoming, equipDir, cacheDir, dataDir} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close()
+
+	cfgPath := filepath.Join(dir, "yeutad.toml")
+	cfgText := fmt.Sprintf(`listen = %q
+allowed_hosts = [%q]
+database_url_file = %q
+cache_dir = %q
+data_dir = %q
+equipment_dir = %q
+
+[ingest]
+settle_seconds = 1
+rescan_minutes = 1
+
+[[roots]]
+name = "incoming"
+path = %q
+upload_target = true
+`, addr, addr, dbFile, cacheDir, dataDir, equipDir, incoming)
+	if err := os.WriteFile(cfgPath, []byte(cfgText), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	waitReady := func() {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for time.Now().Before(deadline) {
+			resp, err := http.Get("http://" + addr + "/api/v1/folders")
+			if err == nil {
+				_ = resp.Body.Close()
+				if resp.StatusCode == http.StatusOK {
+					return
+				}
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Fatal("yeutad did not become ready")
+	}
+
+	listMatchingTemps := func() []string {
+		t.Helper()
+		entries, err := os.ReadDir(incoming)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, e := range entries {
+			if storage.IsAtomicTempName(e.Name()) {
+				out = append(out, e.Name())
+			}
+		}
+		return out
+	}
+
+	// Start yeutad, pause mid-upload so a real .yeuta-<rand>.tmp is staged, then SIGKILL.
+	proc1 := exec.Command(binPath, "-config", cfgPath)
+	if err := proc1.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if proc1.Process != nil {
+			_ = proc1.Process.Kill()
+			_ = proc1.Wait()
+		}
+	})
+	waitReady()
+
+	body, _ := json.Marshal(api.CreateUploadRequest{
+		WriteRequest: api.WriteRequest{ClientID: "c1", ClientName: "test"},
+		FileName:     "interrupted.arw",
+	})
+	resp, err := http.Post("http://"+addr+"/api/v1/uploads", "application/json", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ticket api.CreateUploadResult
+	if err := json.NewDecoder(resp.Body).Decode(&ticket); err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+
+	arw, err := fixtures.SyntheticARW(2201, fixtures.ValidARW)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr, pw := io.Pipe()
+	go func() {
+		req, _ := http.NewRequest(http.MethodPut, "http://"+addr+ticket.UploadURL, pr)
+		req.ContentLength = int64(len(arw))
+		r, err := http.DefaultClient.Do(req)
+		if err == nil {
+			_ = r.Body.Close()
+		}
+	}()
+	if _, err := pw.Write(arw[:len(arw)/2]); err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	for len(listMatchingTemps()) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for staged .yeuta-*.tmp file")
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	staged := listMatchingTemps()
+	if err := proc1.Process.Signal(syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	_ = proc1.Wait()
+	_ = pw.Close()
+
+	// Add files that must NOT be removed on restart: similar name, matching symlink, nested matching file.
+	similar := filepath.Join(incoming, ".yeuta-similar.tmp")
+	if err := os.WriteFile(similar, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outsideTarget := filepath.Join(dir, "outside.arw")
+	if err := os.WriteFile(outsideTarget, []byte("outside"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	matchingLinkName := ".yeuta-23456723456723456723456723.tmp"
+	if err := os.Symlink(outsideTarget, filepath.Join(incoming, matchingLinkName)); err != nil {
+		t.Fatal(err)
+	}
+	nestedDir := filepath.Join(incoming, "nested")
+	if err := os.MkdirAll(nestedDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	nestedMatch := filepath.Join(nestedDir, ".yeuta-ABCDEFGHIJKLMNOPQRSTUVWXYZ.tmp")
+	if err := os.WriteFile(nestedMatch, []byte("nested"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Restart yeutad: staged leftover must already be gone as soon as the server is serving.
+	var logBuf bytes.Buffer
+	proc2 := exec.Command(binPath, "-config", cfgPath)
+	proc2.Stderr = &logBuf
+	if err := proc2.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if proc2.Process != nil {
+			_ = proc2.Process.Signal(syscall.SIGTERM)
+			_ = proc2.Wait()
+		}
+	})
+	waitReady()
+
+	for _, name := range staged {
+		if _, err := os.Lstat(filepath.Join(incoming, name)); !os.IsNotExist(err) {
+			t.Fatalf("staged leftover %s still present after startup: err=%v", name, err)
+		}
+	}
+	if _, err := os.Stat(similar); err != nil {
+		t.Fatalf("similar file removed: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(incoming, matchingLinkName)); err != nil {
+		t.Fatalf("matching symlink removed: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, "outside.arw")); err != nil || string(got) != "outside" {
+		t.Fatalf("symlink target altered: data=%q err=%v", got, err)
+	}
+	if _, err := os.Stat(nestedMatch); err != nil {
+		t.Fatalf("nested matching file removed: %v", err)
+	}
+
+	_ = proc2.Process.Signal(syscall.SIGTERM)
+	_ = proc2.Wait()
+
+	// Failed removal on startup: log warning without private path and still serve.
+	stuckName := ".yeuta-EEEEEEEEEEEEEEEEEEEEEEEEEE.tmp"
+	if err := os.WriteFile(filepath.Join(incoming, stuckName), []byte("stuck"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(incoming, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(incoming, 0o700) })
+
+	var warnBuf bytes.Buffer
+	proc3 := exec.Command(binPath, "-config", cfgPath)
+	proc3.Stderr = &warnBuf
+	if err := proc3.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if proc3.Process != nil {
+			_ = proc3.Process.Signal(syscall.SIGTERM)
+			_ = proc3.Wait()
+		}
+	})
+	waitReady()
+	_ = proc3.Process.Signal(syscall.SIGTERM)
+	_ = proc3.Wait()
+
+	logs := warnBuf.String()
+	if !strings.Contains(logs, "could not clean interrupted upload temp file") || !strings.Contains(logs, stuckName) {
+		t.Fatalf("expected cleanup warning for %s, got logs:\n%s", stuckName, logs)
+	}
+	if strings.Contains(logs, incoming) || strings.Contains(logs, dir) {
+		t.Fatalf("cleanup warning leaked private path %q in logs:\n%s", incoming, logs)
+	}
+}
+
+func TestSmartCollectionWithDeletedManualSource(t *testing.T) {
+	ctx := t.Context()
+	pool, err := pgxpool.New(ctx, testdb.Open(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	if err := catalog.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := equipment.Reload(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lib := app.NewLibrary(pool, map[string]string{}, t.TempDir(), t.TempDir(), equipment.NewActiveProfiles(snap), nil, nil)
+
+	assertNotFound := func(t *testing.T, label string, err error) {
+		t.Helper()
+		var apiErr api.Error
+		if !errors.As(err, &apiErr) || apiErr.Code != api.NotFound {
+			t.Fatalf("%s: got err=%v, want not_found", label, err)
+		}
+	}
+
+	// Create manual collection, create smart collection referencing it, delete manual collection.
+	manualRes, err := lib.UpdateCollection(ctx, api.UpdateCollectionRequest{
+		WriteRequest: api.WriteRequest{ClientID: "c1", ClientName: "test"},
+		Action:       api.CollectionActionCreate,
+		Kind:         api.CollectionKindManual,
+		Name:         "Manual Source",
+	}, "web", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manualID := manualRes.Collection.ID
+	manualRev := manualRes.Collection.Revision
+
+	smartRes, err := lib.UpdateCollection(ctx, api.UpdateCollectionRequest{
+		WriteRequest: api.WriteRequest{ClientID: "c1", ClientName: "test"},
+		Action:       api.CollectionActionCreate,
+		Kind:         api.CollectionKindSmart,
+		Name:         "Smart Child",
+		Filter:       &api.Filter{Version: api.FilterVersion, Source: &api.FilterSource{CollectionID: &manualID}},
+	}, "web", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	smartID := smartRes.Collection.ID
+	smartRev := smartRes.Collection.Revision
+
+	if _, err := lib.UpdateCollection(ctx, api.UpdateCollectionRequest{
+		WriteRequest: api.WriteRequest{ClientID: "c1", ClientName: "test"},
+		Action:       api.CollectionActionDelete,
+		CollectionID: &manualID,
+		BaseRevision: &manualRev,
+	}, "web", 0); err != nil {
+		t.Fatal(err)
+	}
+
+	// Direct search & facets on deleted manual collection stay not_found.
+	_, err = lib.SearchPhotos(ctx, api.SearchPhotosRequest{
+		Filter: api.Filter{Version: api.FilterVersion, Source: &api.FilterSource{CollectionID: &manualID}},
+	})
+	assertNotFound(t, "direct search deleted manual", err)
+	_, err = lib.GetFilterValues(ctx, api.GetFilterValuesRequest{
+		Filter: api.Filter{Version: api.FilterVersion, Source: &api.FilterSource{CollectionID: &manualID}},
+		Field:  "flag",
+	})
+	assertNotFound(t, "direct facets deleted manual", err)
+
+	// Creating a new smart collection referencing a missing collection_id stays not_found.
+	_, err = lib.UpdateCollection(ctx, api.UpdateCollectionRequest{
+		WriteRequest: api.WriteRequest{ClientID: "c1", ClientName: "test"},
+		Action:       api.CollectionActionCreate,
+		Kind:         api.CollectionKindSmart,
+		Name:         "Bad Smart",
+		Filter:       &api.Filter{Version: api.FilterVersion, Source: &api.FilterSource{CollectionID: &manualID}},
+	}, "web", 0)
+	assertNotFound(t, "create smart with missing manual source", err)
+
+	// Search & facets on smart collection whose manual source was deleted match 0 photos.
+	searchRes, err := lib.SearchPhotos(ctx, api.SearchPhotosRequest{
+		Filter: api.Filter{Version: api.FilterVersion, Source: &api.FilterSource{CollectionID: &smartID}},
+	})
+	if err != nil || searchRes.Total != 0 || len(searchRes.PhotoIDs) != 0 {
+		t.Fatalf("smart search = %+v, err=%v; want 0 photos", searchRes, err)
+	}
+	facetsRes, err := lib.GetFilterValues(ctx, api.GetFilterValuesRequest{
+		Filter: api.Filter{Version: api.FilterVersion, Source: &api.FilterSource{CollectionID: &smartID}},
+		Field:  "flag",
+	})
+	if err != nil || len(facetsRes.Values) != 0 {
+		t.Fatalf("smart facets = %+v, err=%v; want empty", facetsRes, err)
+	}
+
+	// Rename smart collection: dry run and real.
+	renDry, err := lib.UpdateCollection(ctx, api.UpdateCollectionRequest{
+		WriteRequest: api.WriteRequest{ClientID: "c1", ClientName: "test"},
+		Action:       api.CollectionActionRename,
+		CollectionID: &smartID,
+		BaseRevision: &smartRev,
+		Name:         "Renamed Smart",
+		DryRun:       true,
+	}, "web", 0)
+	if err != nil || renDry.Count != 0 || renDry.Collection != nil {
+		t.Fatalf("rename dry_run = %+v, err=%v; want count=0, nil collection", renDry, err)
+	}
+	renReal, err := lib.UpdateCollection(ctx, api.UpdateCollectionRequest{
+		WriteRequest: api.WriteRequest{ClientID: "c1", ClientName: "test"},
+		Action:       api.CollectionActionRename,
+		CollectionID: &smartID,
+		BaseRevision: &smartRev,
+		Name:         "Renamed Smart",
+	}, "web", 0)
+	if err != nil || renReal.Count != 0 || renReal.Collection == nil || renReal.Collection.Name != "Renamed Smart" {
+		t.Fatalf("rename real = %+v, err=%v; want Renamed Smart with count=0", renReal, err)
+	}
+	smartRev = renReal.Collection.Revision
+
+	// Delete smart collection: dry run and real.
+	delDry, err := lib.UpdateCollection(ctx, api.UpdateCollectionRequest{
+		WriteRequest: api.WriteRequest{ClientID: "c1", ClientName: "test"},
+		Action:       api.CollectionActionDelete,
+		CollectionID: &smartID,
+		BaseRevision: &smartRev,
+		DryRun:       true,
+	}, "web", 0)
+	if err != nil || delDry.Count != 0 {
+		t.Fatalf("delete dry_run = %+v, err=%v; want count=0", delDry, err)
+	}
+	delReal, err := lib.UpdateCollection(ctx, api.UpdateCollectionRequest{
+		WriteRequest: api.WriteRequest{ClientID: "c1", ClientName: "test"},
+		Action:       api.CollectionActionDelete,
+		CollectionID: &smartID,
+		BaseRevision: &smartRev,
+	}, "web", 0)
+	if err != nil || delReal.Count != 0 {
+		t.Fatalf("delete real = %+v, err=%v; want count=0", delReal, err)
+	}
+	listRes, err := lib.ListCollections(ctx)
+	if err != nil || len(listRes.Collections) != 0 {
+		t.Fatalf("collections after delete = %+v, err=%v; want empty", listRes, err)
 	}
 }

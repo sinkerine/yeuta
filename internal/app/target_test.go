@@ -70,7 +70,7 @@ func TestTargetBatchJobResumesFixedSelectionAndUndoes(t *testing.T) {
   INSERT INTO photo_files(photo_id,root_id,rel_path,file_name,size,mtime) VALUES(1,1,'Trip/copy.raw','copy.raw',1,now());`, pgx.QueryExecModeSimpleProtocol)
 	operationMust(t, err)
 	rating, limit := 3, 1001
-	req := api.UpdatePhotosRequest{TargetWriteRequest: api.TargetWriteRequest{WriteRequest: api.WriteRequest{ClientID: "ui", ChangeID: "aabb0000-0000-0000-0000-000000000001"}, Target: api.Target{Folder: &api.FolderRef{Root: "photos", Path: "Trip"}, MaxPhotos: &limit}, DryRun: true}, Rating: &rating, AddTags: []string{"new"}}
+	req := api.UpdatePhotosRequest{TargetWriteRequest: api.TargetWriteRequest{WriteRequest: api.WriteRequest{ClientID: "ui", ClientName: "UI", ChangeID: "aabb0000-0000-0000-0000-000000000001"}, Target: api.Target{Folder: &api.FolderRef{Root: "photos", Path: "Trip"}, MaxPhotos: &limit}, DryRun: true}, Rating: &rating, AddTags: []string{"new"}}
 	preview, err := lib.UpdatePhotos(ctx, req, "web", 500)
 	operationMust(t, err)
 	if preview.Preview == nil || preview.Batch != nil || preview.Queued != nil || preview.Preview.Count != 1001 || len(preview.Preview.PhotoIDs) != 500 || preview.Preview.PhotoIDs[0] != 501 || preview.Preview.PhotoIDs[499] != 1000 || len(preview.Preview.FileNames) != 20 || preview.Preview.FileNames[0] != "1.raw" || preview.Preview.FileNames[19] != "20.raw" {
@@ -88,7 +88,7 @@ func TestTargetBatchJobResumesFixedSelectionAndUndoes(t *testing.T) {
 		t.Fatalf("response: %+v", out)
 	}
 	queued := *out.Queued
-	_, err = lib.UndoOperation(ctx, api.WriteRequest{ClientID: "ui"}, "web", queued.OperationID, false, lib.OperationStore)
+	_, err = lib.UndoOperation(ctx, api.WriteRequest{ClientID: "ui", ClientName: "UI"}, "web", queued.OperationID, false, lib.OperationStore)
 	operationCode(t, err, api.Conflict)
 	_, err = pool.Exec(ctx, `INSERT INTO photo_files(photo_id,root_id,rel_path,file_name,size,mtime) VALUES (1002,1,'Trip/late.raw','late.raw',1,now()); DELETE FROM photos WHERE id=1001`, pgx.QueryExecModeSimpleProtocol)
 	operationMust(t, err)
@@ -163,7 +163,7 @@ func TestTargetBatchJobResumesFixedSelectionAndUndoes(t *testing.T) {
 		operationPhoto(t, pool, 1003, 0, "none", "none", 0, "")
 	}
 	assertBulk(3, 1, 1000)
-	undone, err := lib.UndoOperation(ctx, api.WriteRequest{ClientID: "ui"}, "desktop", queued.OperationID, false, lib.OperationStore)
+	undone, err := lib.UndoOperation(ctx, api.WriteRequest{ClientID: "ui", ClientName: "UI"}, "desktop", queued.OperationID, false, lib.OperationStore)
 	operationMust(t, err)
 	if undone.Applied != 1000 || undone.Failed != 0 || undone.Skipped != 0 {
 		t.Fatalf("undo: %d/%d/%d", undone.Applied, undone.Failed, undone.Skipped)
@@ -194,7 +194,7 @@ func TestTargetBatchDirectLimitAndCancel(t *testing.T) {
  CASE WHEN id<=1000 THEN 'direct/' ELSE '' END||id||'.raw',id||'.raw',1,now() FROM photos`, pgx.QueryExecModeSimpleProtocol)
 	operationMust(t, err)
 	rating := 1
-	req := api.UpdatePhotosRequest{TargetWriteRequest: api.TargetWriteRequest{WriteRequest: api.WriteRequest{ClientID: "ui"}, Target: api.Target{Folder: &api.FolderRef{Root: "photos", Path: "direct"}}}, Rating: &rating}
+	req := api.UpdatePhotosRequest{TargetWriteRequest: api.TargetWriteRequest{WriteRequest: api.WriteRequest{ClientID: "ui", ClientName: "UI"}, Target: api.Target{Folder: &api.FolderRef{Root: "photos", Path: "direct"}}}, Rating: &rating}
 	direct, err := lib.UpdatePhotos(ctx, req, "desktop", 0)
 	operationMust(t, err)
 	if direct.Queued != nil || direct.Batch == nil || direct.Batch.Applied != 1000 || len(direct.Batch.Items) != 1000 {
@@ -233,7 +233,7 @@ func TestTargetBatchDirectLimitAndCancel(t *testing.T) {
 				t.Fatal(claim)
 			}
 		}
-		cancelled, err := lib.CancelJob(ctx, api.CancelJobRequest{JobID: id})
+		cancelled, err := lib.CancelJob(ctx, api.CancelJobRequest{WriteRequest: api.WriteRequest{ClientName: "UI"}, JobID: id})
 		operationMust(t, err)
 		if !cancelled.CancelRequested {
 			t.Fatal(cancelled)
@@ -249,7 +249,7 @@ func TestTargetBatchDirectLimitAndCancel(t *testing.T) {
 		if job.State != api.JobCancelled || job.Progress != 0 || result.Failed != 1001 || result.Items[0].Reason == "" {
 			t.Fatalf("cancelled job %s, %f, %d failed", job.State, job.Progress, result.Failed)
 		}
-		undone, err := lib.UndoOperation(ctx, api.WriteRequest{ClientID: "ui"}, "desktop", out.Queued.OperationID, false, lib.OperationStore)
+		undone, err := lib.UndoOperation(ctx, api.WriteRequest{ClientID: "ui", ClientName: "UI"}, "desktop", out.Queued.OperationID, false, lib.OperationStore)
 		operationMust(t, err)
 		if undone.Applied != 0 || len(undone.Items) != 0 {
 			t.Fatal(undone)

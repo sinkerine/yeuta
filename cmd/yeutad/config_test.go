@@ -187,8 +187,55 @@ func TestParseConfigRelativePathsFromSymlinkCWD(t *testing.T) {
 }
 
 func TestConfigRefusesReadOnlyUploadTarget(t *testing.T) {
-	cfg := config{Ingest: ingestConfig{SettleSeconds: 2, RescanMinutes: 15}, Roots: []rootConfig{{Name: "upload", Path: t.TempDir(), UploadTarget: true, ReadOnly: true}}, CacheDir: t.TempDir(), DataDir: t.TempDir()}
+	cfg := config{
+		Listen:          "127.0.0.1:8484",
+		AllowedHosts:    []string{"127.0.0.1:8484"},
+		DatabaseURLFile: "db-secret",
+		EquipmentDir:    "equipment",
+		Ingest:          ingestConfig{SettleSeconds: 2, RescanMinutes: 15},
+		Roots:           []rootConfig{{Name: "upload", Path: t.TempDir(), UploadTarget: true, ReadOnly: true}},
+		CacheDir:        t.TempDir(),
+		DataDir:         t.TempDir(),
+	}
 	if err := cfg.validate(); err == nil || !strings.Contains(err.Error(), "read-only") {
 		t.Fatalf("validate = %v; want read-only upload target error", err)
+	}
+}
+
+func TestParseConfigRequiredKeysAndRootNames(t *testing.T) {
+	base := configText(configPaths(t))
+
+	// Empty allowed_origins is legitimate (desktop/MCP-only server, no browser origins allowed).
+	noOrigins := strings.Replace(base, `allowed_origins = ["http://127.0.0.1:8484"]`, `allowed_origins = []`, 1)
+	if _, err := parseConfig(strings.NewReader(noOrigins)); err != nil {
+		t.Fatalf("empty allowed_origins should be accepted, got %v", err)
+	}
+
+	cases := []struct {
+		name    string
+		replace string
+		with    string
+		wantKey string
+	}{
+		{"blank_listen", `listen = "127.0.0.1:8484"`, `listen = "   "`, "listen"},
+		{"empty_allowed_hosts", `allowed_hosts = ["127.0.0.1:8484"]`, `allowed_hosts = []`, "allowed_hosts"},
+		{"blank_allowed_host_entry", `allowed_hosts = ["127.0.0.1:8484"]`, `allowed_hosts = [" "]`, "allowed_hosts"},
+		{"blank_allowed_origin_entry", `allowed_origins = ["http://127.0.0.1:8484"]`, `allowed_origins = [""]`, "allowed_origins"},
+		{"blank_database_url_file", `database_url_file = "db-secret"`, `database_url_file = ""`, "database_url_file"},
+		{"blank_equipment_dir", `equipment_dir = "equipment"`, `equipment_dir = ""`, "equipment_dir"},
+		{"blank_root_name", `name = "photos"`, `name = "  "`, "roots[0].name"},
+		{"duplicate_root_name", `name = "uploads"`, `name = "photos"`, "duplicates"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			input := strings.Replace(base, tc.replace, tc.with, 1)
+			if input == base {
+				t.Fatalf("test setup did not modify config for %s", tc.name)
+			}
+			_, err := parseConfig(strings.NewReader(input))
+			if err == nil || !strings.Contains(err.Error(), tc.wantKey) {
+				t.Fatalf("parseConfig error = %v, want error containing %q", err, tc.wantKey)
+			}
+		})
 	}
 }

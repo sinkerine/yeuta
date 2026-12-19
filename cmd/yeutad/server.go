@@ -85,6 +85,9 @@ func runServer(ctx context.Context, cfg config, listener net.Listener) error {
 		return fmt.Errorf("could not open the upload target root: %w", err)
 	}
 	defer func() { _ = uploadRoot.Close() }()
+	for _, cleanupErr := range uploadRoot.CleanAtomicTemps() {
+		slog.Warn("could not clean interrupted upload temp file", "error", cleanupErr)
+	}
 	if err := files.SyncRoots(ctx, roots); err != nil {
 		return databaseError("could not synchronize library roots", dsn, err)
 	}

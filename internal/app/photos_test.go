@@ -25,7 +25,7 @@ func TestUpdatePhotosMetadataAndUndo(t *testing.T) {
 	if photo.Rating != 4 || photo.Flag != flag || photo.ColorLabel != color || len(photo.Tags) != 2 || photo.Tags[0] != "a" || photo.Tags[1] != "new" || photo.Revision != 1 {
 		t.Fatalf("photo = %+v", photo)
 	}
-	_, err = lib.UndoOperation(t.Context(), api.WriteRequest{ClientID: "ui"}, "web", out.Batch.OperationID, false, lib.OperationStore)
+	_, err = lib.UndoOperation(t.Context(), api.WriteRequest{ClientID: "ui", ClientName: "UI"}, "web", out.Batch.OperationID, false, lib.OperationStore)
 	operationMust(t, err)
 	operationPhoto(t, pool, 1, 0, "none", "none", 2, "")
 	replay, err := lib.UpdatePhotos(t.Context(), req, "mcp", 0)
@@ -56,7 +56,7 @@ func TestSetLensProfileApplyClearUndo(t *testing.T) {
 	lib.profiles = equipment.NewActiveProfiles(profiles)
 	_, err = pool.Exec(t.Context(), `UPDATE photos SET lens_name='Example 35mm',lens_profile_id='auto' WHERE id=1`)
 	operationMust(t, err)
-	request := api.SetLensProfileRequest{TargetWriteRequest: api.TargetWriteRequest{WriteRequest: api.WriteRequest{ClientID: "ui"}, Target: api.Target{PhotoIDs: []int64{1}}}}
+	request := api.SetLensProfileRequest{TargetWriteRequest: api.TargetWriteRequest{WriteRequest: api.WriteRequest{ClientID: "ui", ClientName: "UI"}, Target: api.Target{PhotoIDs: []int64{1}}}}
 	assertLens := func(override, effective string, rev int64) {
 		t.Helper()
 		p, err := lib.GetPhoto(t.Context(), api.GetPhotoRequest{PhotoID: 1})
@@ -110,7 +110,7 @@ func TestSetLensProfileApplyClearUndo(t *testing.T) {
 
 func TestUpdatePhotosTagsUseUnicodeCaseFold(t *testing.T) {
 	lib, pool := operationsFixture(t, 1)
-	req := api.UpdatePhotosRequest{TargetWriteRequest: api.TargetWriteRequest{WriteRequest: api.WriteRequest{ClientID: "ui"}, Target: api.Target{PhotoIDs: []int64{1}}}, AddTags: []string{" Straße ", "STRASSE"}}
+	req := api.UpdatePhotosRequest{TargetWriteRequest: api.TargetWriteRequest{WriteRequest: api.WriteRequest{ClientID: "ui", ClientName: "UI"}, Target: api.Target{PhotoIDs: []int64{1}}}, AddTags: []string{" Straße ", "STRASSE"}}
 	out, err := lib.UpdatePhotos(t.Context(), req, "web", 0)
 	operationMust(t, err)
 	if out.Batch == nil || out.Batch.Applied != 1 {

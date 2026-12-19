@@ -74,7 +74,7 @@ func TestOperationsUndoRedoAndContinuation(t *testing.T) {
 			lib, pool := operationsFixture(t, 2)
 			ctx := t.Context()
 			alice := api.WriteRequest{ClientID: "alice", ClientName: "Alice"}
-			bob := api.WriteRequest{ClientID: "bob"}
+			bob := api.WriteRequest{ClientID: "bob", ClientName: "Bob"}
 			record := func(w api.WriteRequest, src string, edits ...OperationEdit) api.BatchResult {
 				t.Helper()
 				got, err := lib.RecordOperation(ctx, w, src, "metadata", edits, PhotoOperationFields{})
@@ -187,7 +187,7 @@ func TestOperationsReplayAndRaces(t *testing.T) {
 	defer listen.Release()
 	_, err = listen.Exec(ctx, `LISTEN `+change.Channel)
 	operationMust(t, err)
-	w := api.WriteRequest{ClientID: "alice", ChangeID: "aaaaaaaa-0000-0000-0000-000000000001"}
+	w := api.WriteRequest{ClientID: "alice", ClientName: "Alice", ChangeID: "aaaaaaaa-0000-0000-0000-000000000001"}
 	edits := []OperationEdit{photoOperation(2, `{"rating":3}`), photoOperation(1, `{"rating":3}`)}
 	record := func() (api.BatchResult, error) {
 		return lib.RecordOperation(ctx, w, "web", "metadata", edits, PhotoOperationFields{})
@@ -215,7 +215,7 @@ func TestOperationsReplayAndRaces(t *testing.T) {
 	_, err = lib.RecordOperation(ctx, w, "web", "metadata", []OperationEdit{photoOperation(1, `{"rating":5}`)}, PhotoOperationFields{})
 	operationCode(t, err, api.Conflict)
 	id := first.OperationID
-	u := api.WriteRequest{ClientID: "alice", ChangeID: "aaaaaaaa-0000-0000-0000-000000000002"}
+	u := api.WriteRequest{ClientID: "alice", ClientName: "Alice", ChangeID: "aaaaaaaa-0000-0000-0000-000000000002"}
 	undo := func() (api.BatchResult, error) {
 		return lib.UndoOperation(ctx, u, "web", id, false, operationTestStore)
 	}
@@ -231,7 +231,7 @@ func TestOperationsReplayAndRaces(t *testing.T) {
 	operationPhoto(t, pool, 2, 0, "none", "none", 2, "")
 	_, err = lib.UndoOperation(ctx, u, "web", id, true, operationTestStore)
 	operationCode(t, err, api.Conflict)
-	plain := api.WriteRequest{ClientID: "alice"}
+	plain := api.WriteRequest{ClientID: "alice", ClientName: "Alice"}
 	got, err := lib.UndoOperation(ctx, plain, "web", id, true, operationTestStore)
 	operationMust(t, err)
 	if got.Applied != 2 {
@@ -258,7 +258,7 @@ func TestOperationsReplayAndRaces(t *testing.T) {
 	}
 	event("alice", 1, 2)
 	edit := func() (api.BatchResult, error) {
-		return lib.RecordOperation(ctx, api.WriteRequest{ClientID: "bob"}, "web", "metadata", []OperationEdit{photoOperation(2, `{"rating":5}`), photoOperation(1, `{"rating":5}`)}, PhotoOperationFields{})
+		return lib.RecordOperation(ctx, api.WriteRequest{ClientID: "bob", ClientName: "Bob"}, "web", "metadata", []OperationEdit{photoOperation(2, `{"rating":5}`), photoOperation(1, `{"rating":5}`)}, PhotoOperationFields{})
 	}
 	results, errs = operationRace(t, undoPlain, edit)
 	for _, err := range errs {
@@ -289,7 +289,7 @@ func TestOperationsReplayAndRaces(t *testing.T) {
 func TestOperationsChunkFailureAndLimits(t *testing.T) {
 	lib, pool := operationsFixture(t, 1001)
 	ctx := t.Context()
-	w := api.WriteRequest{ClientID: "alice", ChangeID: "aaaaaaaa-0000-0000-0000-000000000003"}
+	w := api.WriteRequest{ClientID: "alice", ClientName: "Alice", ChangeID: "aaaaaaaa-0000-0000-0000-000000000003"}
 	edits := make([]OperationEdit, 1001)
 	for i := range edits {
 		edits[i] = photoOperation(int64(i+1), `{"rating":1}`)
@@ -325,7 +325,7 @@ func TestOperationsChunkFailureAndLimits(t *testing.T) {
 	if !reflect.DeepEqual(replay, got) {
 		t.Fatal("partial result did not replay")
 	}
-	u, err := lib.UndoOperation(ctx, api.WriteRequest{ClientID: "alice"}, "web", got.OperationID, false, operationTestStore)
+	u, err := lib.UndoOperation(ctx, api.WriteRequest{ClientID: "alice", ClientName: "Alice"}, "web", got.OperationID, false, operationTestStore)
 	operationMust(t, err)
 	if u.Applied != 200 || len(u.Items) != 200 {
 		t.Fatalf("undo counts = %d/%d", u.Applied, len(u.Items))
@@ -357,7 +357,7 @@ func TestOperationsChunkFailureAndLimits(t *testing.T) {
 
 func TestOperationsReplayRejectsDifferentFieldEncoding(t *testing.T) {
 	lib, pool := operationsFixture(t, 1)
-	w := api.WriteRequest{ClientID: "alice", ChangeID: "aaaaaaaa-0000-0000-0000-000000000004"}
+	w := api.WriteRequest{ClientID: "alice", ClientName: "Alice", ChangeID: "aaaaaaaa-0000-0000-0000-000000000004"}
 	record := func(raw string) (api.BatchResult, error) {
 		return lib.RecordOperation(t.Context(), w, "web", "metadata", []OperationEdit{photoOperation(1, raw)}, PhotoOperationFields{})
 	}
@@ -375,7 +375,7 @@ func TestOperationsReplayRejectsDifferentFieldEncoding(t *testing.T) {
 func TestOperationsItemFailuresAndRedoConflict(t *testing.T) {
 	lib, pool := operationsFixture(t, 4)
 	ctx := t.Context()
-	w := api.WriteRequest{ClientID: "alice"}
+	w := api.WriteRequest{ClientID: "alice", ClientName: "Alice"}
 	got, err := lib.RecordOperation(ctx, w, "web", "metadata", []OperationEdit{
 		photoOperation(1, `{"rating":3,"tag:1":true}`), photoOperation(2, `{"flag":"pick","tag:999":true}`),
 		photoOperation(3, `{"rating":0}`), photoOperation(5, `{"rating":3}`), photoOperation(4, `{"rating":3}`),
@@ -395,7 +395,7 @@ func TestOperationsItemFailuresAndRedoConflict(t *testing.T) {
 		t.Fatalf("undo = %+v", undone)
 	}
 	operationPhoto(t, pool, 1, 0, "none", "none", 2, "")
-	edit, err := lib.RecordOperation(ctx, api.WriteRequest{ClientID: "bob"}, "web", "metadata", []OperationEdit{photoOperation(1, `{"tag:1":true}`)}, PhotoOperationFields{})
+	edit, err := lib.RecordOperation(ctx, api.WriteRequest{ClientID: "bob", ClientName: "Bob"}, "web", "metadata", []OperationEdit{photoOperation(1, `{"tag:1":true}`)}, PhotoOperationFields{})
 	operationMust(t, err)
 	if edit.Applied != 1 {
 		t.Fatal(edit)
@@ -454,7 +454,7 @@ func TestOperationsOwnByTransportIdentity(t *testing.T) {
 	}{
 		{second, "mcp", agent.OperationID, false, api.Conflict, 1, 3, "pick", 2},
 		{first, "mcp", ownUI.OperationID, false, api.Conflict, 2, 2, "none", 1},
-		{api.WriteRequest{ClientID: "other"}, "web", ownUI.OperationID, false, api.Conflict, 2, 2, "none", 1},
+		{api.WriteRequest{ClientID: "other", ClientName: "Other"}, "web", ownUI.OperationID, false, api.Conflict, 2, 2, "none", 1},
 		{ui, "web", ownUI.OperationID, false, "", 2, 0, "none", 2},
 		{first, "mcp", agent.OperationID, false, "", 1, 0, "none", 3},
 		{second, "mcp", agent.OperationID, true, api.Conflict, 1, 0, "none", 3},
