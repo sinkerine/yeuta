@@ -27,7 +27,7 @@ func TestRegisterUploads(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = root.Close() })
-	originals.Guard(t, root.FS(), "camera.ARW")
+	guard := originals.Guard(t, root.FS(), "camera.ARW")
 	profiles, err := equipment.Reload("../../equipment", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -77,6 +77,9 @@ func TestRegisterUploads(t *testing.T) {
 	}
 	if w := put(path, "", -1); w.Code != http.StatusOK || !watched || !strings.Contains(w.Body.String(), `"photo_id":12`) || !strings.Contains(w.Body.String(), `"file_name":"camera.ARW"`) || !strings.Contains(w.Body.String(), `"duplicate":true`) {
 		t.Fatalf("PUT=%d %s", w.Code, w.Body)
+	}
+	if err := guard.RecordAdditions("camera.ARW"); err != nil {
+		t.Fatal(err)
 	}
 	if w := put(path, "", int64(len(data))); w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "restart") {
 		t.Fatalf("replay=%d %s", w.Code, w.Body)

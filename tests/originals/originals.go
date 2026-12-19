@@ -73,6 +73,29 @@ func (s *Snapshot) AllowAddition(path string) {
 	}
 }
 
+// RecordAdditions begins protecting declared paths after the test finishes writing them.
+func (s *Snapshot) RecordAdditions(paths ...string) error {
+	for _, path := range paths {
+		if !s.additions[path] {
+			return fmt.Errorf("original addition was not declared: %s", path)
+		}
+		stat, err := fs.Stat(s.root, path)
+		if err != nil {
+			return err
+		}
+		if !stat.Mode().IsRegular() {
+			return fmt.Errorf("original addition is not a regular file: %s", path)
+		}
+		mark, err := fingerprintFile(s.root, path, stat)
+		if err != nil {
+			return err
+		}
+		s.files[path] = mark
+		delete(s.additions, path)
+	}
+	return nil
+}
+
 func (s *Snapshot) Check() error {
 	after, err := inventory(s.root, s.additions)
 	if err != nil {
@@ -106,25 +129,32 @@ func inventory(root fs.FS, additions map[string]bool) (map[string]fingerprint, e
 		if !ent.Type().IsRegular() {
 			return nil
 		}
+		if additions[path] {
+			return nil
+		}
 		stat, err := ent.Info()
 		if err != nil {
 			return err
 		}
-		name := path
-		if additions[name] {
-			return nil
-		}
-		file, err := root.Open(path)
+		mark, err := fingerprintFile(root, path, stat)
 		if err != nil {
 			return err
 		}
-		h := sha256.New()
-		_, readErr := io.Copy(h, file)
-		if err := errors.Join(readErr, file.Close()); err != nil {
-			return err
-		}
-		result[name] = fingerprint{digest: [sha256.Size]byte(h.Sum(nil)), size: stat.Size(), modified: stat.ModTime()}
+		result[path] = mark
 		return nil
 	})
 	return result, err
+}
+
+func fingerprintFile(root fs.FS, path string, stat fs.FileInfo) (fingerprint, error) {
+	file, err := root.Open(path)
+	if err != nil {
+		return fingerprint{}, err
+	}
+	h := sha256.New()
+	_, readErr := io.Copy(h, file)
+	if err := errors.Join(readErr, file.Close()); err != nil {
+		return fingerprint{}, err
+	}
+	return fingerprint{digest: [sha256.Size]byte(h.Sum(nil)), size: stat.Size(), modified: stat.ModTime()}, nil
 }

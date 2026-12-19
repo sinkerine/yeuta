@@ -184,7 +184,7 @@ func TestPutUploadStreamsAndPreservesPublishedFile(t *testing.T) {
 		return host.ObserveResult{}, errors.New("catalog unavailable")
 	}}
 	u, root, _, _ := newUploadTest(t, fake, nil)
-	originals.Guard(t, root.FS(), "photo.ARW")
+	guard := originals.Guard(t, root.FS(), "photo.ARW")
 	remaining := size - int64(len(data))
 	padding := uploadReaderFunc(func(p []byte) (int, error) {
 		if len(p) > 128<<10 {
@@ -201,6 +201,9 @@ func TestPutUploadStreamsAndPreservesPublishedFile(t *testing.T) {
 	_, err := u.PutUpload(t.Context(), uploadToken(t, u, "folder/photo.ARW"), io.TeeReader(io.MultiReader(bytes.NewReader(data), padding), digest), size)
 	if got := assertUploadCode(t, err, api.Unavailable); !strings.Contains(got.Message, "scan") {
 		t.Fatal(got)
+	}
+	if err := guard.RecordAdditions("photo.ARW"); err != nil {
+		t.Fatal(err)
 	}
 	if stat, err := root.Stat("photo.ARW"); err != nil || stat.Size() != size {
 		t.Fatalf("published file=%v err=%v", stat, err)
@@ -246,7 +249,7 @@ func TestPutUploadCatalogIdentity(t *testing.T) {
 			}
 			var photoID int64
 			wantFiles := 2
-			upload := func() api.UploadResult {
+			upload := func(removeAfter bool) api.UploadResult {
 				t.Helper()
 				before, err := originals.Capture(root.FS())
 				if err != nil {
@@ -256,8 +259,16 @@ func TestPutUploadCatalogIdentity(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				guard.AllowAddition(result.FileName)
+				if !removeAfter {
+					guard.AllowAddition(result.FileName)
+					if err := guard.RecordAdditions(result.FileName); err != nil {
+						t.Fatal(err)
+					}
+				}
 				before.AllowAddition(result.FileName)
+				if err := before.RecordAdditions(result.FileName); err != nil {
+					t.Fatal(err)
+				}
 				if err := before.Check(); err != nil {
 					t.Fatal(err)
 				}
@@ -288,11 +299,14 @@ func TestPutUploadCatalogIdentity(t *testing.T) {
 				}
 				guard.AllowAddition(a.result.FileName)
 				guard.AllowAddition(b.result.FileName)
+				if err := guard.RecordAdditions(a.result.FileName, b.result.FileName); err != nil {
+					t.Fatal(err)
+				}
 				photoID = a.result.PhotoID
 			case "watcher first", "watcher first duplicate":
 				wantDuplicate := scenario == "watcher first duplicate"
 				if wantDuplicate {
-					initial := upload()
+					initial := upload(false)
 					check(initial, false)
 					photoID = initial.PhotoID
 				} else {
@@ -309,21 +323,21 @@ func TestPutUploadCatalogIdentity(t *testing.T) {
 						t.Fatal(err)
 					}
 				}}
-				result := upload()
+				result := upload(false)
 				check(result, wantDuplicate)
 				if wantDuplicate && result.PhotoID != photoID {
 					t.Fatalf("watcher-first duplicate linked photo %d instead of %d", result.PhotoID, photoID)
 				}
 				photoID = result.PhotoID
 			case "duplicate query failed":
-				result := upload()
+				result := upload(false)
 				if result.Duplicate != nil || result.PhotoID == 0 {
 					t.Fatalf("upload=%+v; expected unknown duplicate status", result)
 				}
 				photoID = result.PhotoID
 				wantFiles = 1
 			default:
-				initial := upload()
+				initial := upload(scenario == "missing" || scenario == "remote")
 				check(initial, false)
 				photoID = initial.PhotoID
 				if scenario == "missing" || scenario == "remote" {
@@ -352,7 +366,7 @@ func TestPutUploadCatalogIdentity(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				result := upload()
+				result := upload(false)
 				check(result, scenario != "missing")
 				if result.PhotoID != photoID || (result.FileName != initial.FileName) != (scenario == "repeat") {
 					t.Fatalf("first=%+v second=%+v", initial, result)

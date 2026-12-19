@@ -53,8 +53,8 @@ func TestServerIngestUploadRestartShutdown(t *testing.T) {
 	t.Cleanup(func() { _ = uploadsRoot.Close() })
 	incomingFS := uploadsRoot.FS()
 
-	originals.Guard(t, photosFS, "watched.arw", "after-restart.arw")
-	originals.Guard(t, incomingFS, "upload.arw", "uncataloged.arw")
+	photosGuard := originals.Guard(t, photosFS, "watched.arw", "after-restart.arw")
+	uploadGuard := originals.Guard(t, incomingFS, "upload.arw", "uncataloged.arw")
 	cfg := config{DatabaseURLFile: dbFile, EquipmentDir: equipmentDir, CacheDir: t.TempDir(), DataDir: t.TempDir(),
 		Ingest: ingestConfig{SettleSeconds: 1, RescanMinutes: 1}, Roots: []rootConfig{{Name: "photos", Path: photos, ReadOnly: true}, {Name: "incoming", Path: incoming, UploadTarget: true}}}
 	pool, err := pgxpool.New(ctx, dsn)
@@ -158,7 +158,9 @@ func TestServerIngestUploadRestartShutdown(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(photos, "watched.arw"), generated(101), 0600); err != nil {
 			t.Fatal(err)
 		}
-		originals.Guard(t, photosFS, "after-restart.arw")
+		if err := photosGuard.RecordAdditions("watched.arw"); err != nil {
+			t.Fatal(err)
+		}
 		reader := bufio.NewReader(stream.Body)
 		for {
 			line, err := reader.ReadString('\n')
@@ -187,18 +189,22 @@ func TestServerIngestUploadRestartShutdown(t *testing.T) {
 			t.Fatalf("upload = %+v, %v", stored, err)
 		}
 		_ = put.Body.Close()
+		if err := uploadGuard.RecordAdditions(stored.FileName); err != nil {
+			t.Fatal(err)
+		}
 		waitCatalog(2)
-		originals.Guard(t, incomingFS, "uncataloged.arw")
 	}()
 	// Simulate a published file whose catalog transaction did not take effect.
 	if err := os.WriteFile(filepath.Join(incoming, "uncataloged.arw"), generated(103), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := uploadGuard.RecordAdditions("uncataloged.arw"); err != nil {
 		t.Fatal(err)
 	}
 	base, shutdown := start()
 	stream := do("GET", base+"/api/v1/events", "", nil)
 	defer func() { _ = stream.Body.Close() }()
 	waitCatalog(3)
-	originals.Guard(t, incomingFS)
 	var dataDir string
 	if err := pool.QueryRow(ctx, "SHOW data_directory").Scan(&dataDir); err != nil {
 		t.Fatal(err)
@@ -229,6 +235,9 @@ func TestServerIngestUploadRestartShutdown(t *testing.T) {
 		}
 	}()
 	if err := os.WriteFile(filepath.Join(photos, "after-restart.arw"), generated(104), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := photosGuard.RecordAdditions("after-restart.arw"); err != nil {
 		t.Fatal(err)
 	}
 	waitCatalog(4)

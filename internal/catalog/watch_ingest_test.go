@@ -40,6 +40,7 @@ func (q *watchQueue) EnqueueOnce(_ context.Context, kind string, _ int, input js
 
 type watchFixture struct {
 	libraryFS fs.FS
+	originals *originals.Snapshot
 	t         *testing.T
 	pool      *pgxpool.Pool
 	files     *catalog.Files
@@ -63,6 +64,15 @@ func setupWatch(t *testing.T, paths ...string) *watchFixture {
 	}
 	t.Cleanup(func() { _ = root.Close() })
 	f.libraryFS = root.FS()
+	f.originals, err = originals.Capture(f.libraryFS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := f.originals.Check(); err != nil {
+			t.Error(err)
+		}
+	})
 	f.pool, err = pgxpool.New(t.Context(), testdb.Open(t))
 	if err != nil {
 		t.Fatal(err)
@@ -102,11 +112,32 @@ func (f *watchFixture) exec(sql string, args ...any) {
 		f.t.Fatal(err)
 	}
 }
-func (f *watchFixture) scan() {
-	if _, err := os.ReadDir(f.root); err == nil {
-		defer originals.Protect(f.t, f.libraryFS)()
-	}
+func (f *watchFixture) checkOriginals() {
 	f.t.Helper()
+	if err := f.originals.Check(); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// Rebaseline only across deliberate, external changes made by the test.
+func (f *watchFixture) externalChange(change func() error) {
+	f.t.Helper()
+	f.checkOriginals()
+	if err := change(); err != nil {
+		f.t.Fatal(err)
+	}
+	after, err := originals.Capture(f.libraryFS)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.originals = after
+}
+
+func (f *watchFixture) scan() {
+	f.t.Helper()
+	if _, err := os.ReadDir(f.root); err == nil {
+		defer f.checkOriginals()
+	}
 	if err := f.watcher.Scan(f.t.Context()); err != nil {
 		f.t.Fatal(err)
 	}
@@ -118,9 +149,14 @@ func (f *watchFixture) write(name string, seed uint64, variant fixtures.ARWVaria
 	if err != nil {
 		f.t.Fatal(err)
 	}
+	f.originals.AllowAddition(name)
 	if err := os.WriteFile(filepath.Join(f.root, name), data, 0600); err != nil {
 		f.t.Fatal(err)
 	}
+	if err := f.originals.RecordAdditions(name); err != nil {
+		f.t.Fatal(err)
+	}
+	f.checkOriginals()
 }
 func (f *watchFixture) checkProblem(folder int, name string, code api.FolderProblemCode) {
 	f.t.Helper()
@@ -162,12 +198,10 @@ func (f *watchFixture) only(folder int, path string) host.File {
 }
 func (f *watchFixture) rename(from, to string) {
 	f.t.Helper()
-	if err := os.Rename(filepath.Join(f.root, from), filepath.Join(f.root, to)); err != nil {
-		f.t.Fatal(err)
-	}
+	f.externalChange(func() error { return os.Rename(filepath.Join(f.root, from), filepath.Join(f.root, to)) })
 }
 func (f *watchFixture) hashJobs(want int) {
-	defer originals.Protect(f.t, f.libraryFS)()
+	defer f.checkOriginals()
 	f.t.Helper()
 	got := 0
 	for key, input := range f.q.active {
@@ -205,16 +239,12 @@ func TestWatcherMovesAndRelinks(t *testing.T) {
 			}
 			if tc.missingFirst {
 				hold := filepath.Join(t.TempDir(), "hold.arw")
-				if err := os.Rename(filepath.Join(f.root, "a/old.arw"), hold); err != nil {
-					t.Fatal(err)
-				}
+				f.externalChange(func() error { return os.Rename(filepath.Join(f.root, "a/old.arw"), hold) })
 				f.settle()
 				if files := f.observed(0); len(files) != 0 {
 					t.Fatalf("not missing: %+v", files)
 				}
-				if err := os.Rename(hold, filepath.Join(f.root, tc.dest)); err != nil {
-					t.Fatal(err)
-				}
+				f.externalChange(func() error { return os.Rename(hold, filepath.Join(f.root, tc.dest)) })
 			} else {
 				f.rename("a/old.arw", tc.dest)
 			}
@@ -265,13 +295,13 @@ func TestWatcherHashRecoveryAndRewrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	data[len(data)-2] ^= 1 // Change one RAW sample without changing the file size.
-	if err := os.WriteFile(original, data, 0600); err != nil {
-		t.Fatal(err)
-	}
-	modified := before.ModTime().Add(time.Second)
-	if err := os.Chtimes(original, modified, modified); err != nil {
-		t.Fatal(err)
-	}
+	f.externalChange(func() error {
+		if err := os.WriteFile(original, data, 0600); err != nil {
+			return err
+		}
+		modified := before.ModTime().Add(time.Second)
+		return os.Chtimes(original, modified, modified)
+	})
 	f.settle()
 	replacement := f.only(0, "original.arw")
 	if replacement.PhotoID == old.PhotoID || replacement.HasContentHash {
@@ -303,16 +333,12 @@ func TestWatcherIdentityPendingAfterRestart(t *testing.T) {
 	f.only(0, "a/original.arw")
 	f.watcher = f.newWatcher()
 	hold := filepath.Join(t.TempDir(), "original.arw")
-	if err := os.Rename(filepath.Join(f.root, "a/original.arw"), hold); err != nil {
-		t.Fatal(err)
-	}
+	f.externalChange(func() error { return os.Rename(filepath.Join(f.root, "a/original.arw"), hold) })
 	f.write("b/moved.arw", 12, fixtures.ValidARW)
 	f.settle()
 	f.checkProblem(1, "moved.arw", api.FolderProblemIdentityPending)
 	f.countPhotos(1)
-	if err := os.Rename(hold, filepath.Join(f.root, "a/original.arw")); err != nil {
-		t.Fatal(err)
-	}
+	f.externalChange(func() error { return os.Rename(hold, filepath.Join(f.root, "a/original.arw")) })
 	f.settle()
 	f.checkClear(0)
 	f.checkClear(1)
@@ -323,7 +349,11 @@ func TestWatcherHardLink(t *testing.T) {
 	f := setupWatch(t, ".")
 	f.write("old.arw", 1, fixtures.ValidARW)
 	f.settle()
+	f.originals.AllowAddition("linked.arw")
 	if err := os.Link(filepath.Join(f.root, "old.arw"), filepath.Join(f.root, "linked.arw")); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.originals.RecordAdditions("linked.arw"); err != nil {
 		t.Fatal(err)
 	}
 	f.settle()
@@ -367,6 +397,7 @@ func TestWatcherUnmountAndMissedEvents(t *testing.T) {
 	if err := f.watcher.HandleJob(t.Context(), ingest.ScanJob, json.RawMessage(`{}`)); err != nil {
 		t.Fatal(err)
 	}
+	f.checkOriginals()
 	f.countPhotos(2)
 	if err := os.Chmod(f.root, 0); err != nil {
 		t.Fatal(err)

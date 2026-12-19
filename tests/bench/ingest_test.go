@@ -70,7 +70,7 @@ func TestIngestSC001(t *testing.T) {
 	watchFS, err := fs.Sub(root.FS(), "watched")
 	must(err)
 	originals.Guard(t, sourceFS)
-	originals.Guard(t, watchFS, names...)
+	destinationGuard := originals.Guard(t, watchFS, names...)
 	must(session.Err())
 	dsn := testdb.Open(t)
 	must(session.Err())
@@ -185,12 +185,17 @@ upload_target = true
 	}
 	// Wait for the copy goroutine before cleanup, even on timeout.
 	if copyTime == 0 {
-		_ = <-copied
+		result := <-copied
+		must(result.err)
+		copyTime = result.elapsed
 	}
 	must(session.Err())
 	report, err := Record(reportDir, "SC-001", metadata, visible, photoCount, 60*time.Second, copyTime)
 	must(err)
 	t.Logf("%s", report)
+	// Fingerprint the completed copy outside the measured interval, then
+	// verify it again after daemon shutdown via the guard cleanup.
+	must(destinationGuard.RecordAdditions(names...))
 	if len(visible) != photoCount || visible[len(visible)-1] > 60*time.Second {
 		t.Fail()
 	}

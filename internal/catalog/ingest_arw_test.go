@@ -1,6 +1,7 @@
 package catalog_test
 
 import (
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -36,11 +37,11 @@ func TestIngestARW(t *testing.T) {
 				t.Fatal(err)
 			}
 			key := host.FileKey{Root: "incoming", RelPath: tc.original}
+			guard := originals.Guard(t, libraryFS, key.RelPath)
 			input, err := os.Create(filepath.Join(dir, key.RelPath))
 			if err != nil {
 				t.Fatal(err)
 			}
-			t.Cleanup(func() { _ = input.Close() })
 			if tc.limit < 0 {
 				_, err = input.WriteString("not a TIFF file")
 			} else {
@@ -61,10 +62,12 @@ func TestIngestARW(t *testing.T) {
 					_, err = io.Copy(input, source)
 				}
 			}
-			if err != nil {
+			if err := errors.Join(err, input.Close()); err != nil {
 				t.Fatal(err)
 			}
-			originals.Guard(t, libraryFS)
+			if err := guard.RecordAdditions(key.RelPath); err != nil {
+				t.Fatal(err)
+			}
 			original, err := open(key)
 			if err != nil {
 				t.Fatal(err)
