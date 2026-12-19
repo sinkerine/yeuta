@@ -126,11 +126,11 @@ Using the queue for scans and hashing (T021) is connected when T020 joins.
 
 T039 is written first in its failing state, and T040 makes it pass, so the step is committed once at the end.
 
-- [ ] T038 [US4] Write tests in `internal/mcpserver/server_test.go` with clients on `2026-07-28` and `2025-11-25`, then implement the stateless `/mcp` endpoint in `internal/mcpserver/server.go` (FR-016)
-- [ ] T039 [US4] Write `tests/parity/parity_test.go`: every use case in `internal/app` has a route, a tool and a test case that runs through both. It must fail for a deliberately unmapped use case (S4.8, FR-017, FR-018, FR-020, SC-016)
-- [ ] T040 [US4] Implement the Phase 1 tools from `contracts/use-cases.md` in `internal/mcpserver/`, with units, ranges and defaults in every schema, checked against `api/defaults.go`, and compare search results with HTTP in `tests/parity/search_test.go` (S4.1, FR-042, FR-059)
-- [ ] T041 [US4] Write tests in `internal/mcpserver/limits_test.go` for batch limits, per-photo results, paths outside the library, and processing one folder through each tool that takes a target while its siblings stay unchanged (S4.9, FR-061, FR-062, E17, E18)
-- [ ] T042 **Verifier**: Run the M1.3 checks
+- [X] T038 [US4] Write tests in `internal/mcpserver/server_test.go` with clients on `2026-07-28` and `2025-11-25`, then implement the stateless `/mcp` endpoint in `internal/mcpserver/server.go` (FR-016)
+- [X] T039 [US4] Write `tests/parity/parity_test.go`: every use case in `internal/app` has a route, a tool and a test case that runs through both. It must fail for a deliberately unmapped use case (S4.8, FR-017, FR-018, FR-020, SC-016)
+- [X] T040 [US4] Implement the Phase 1 tools from `contracts/use-cases.md` in `internal/mcpserver/`, with units, ranges and defaults in every schema, checked against `api/defaults.go`, and compare search results with HTTP in `tests/parity/search_test.go` (S4.1, FR-042, FR-059)
+- [X] T041 [US4] Write tests in `internal/mcpserver/limits_test.go` for batch limits, per-photo results, paths outside the library, and processing one folder through each tool that takes a target while its siblings stay unchanged (S4.9, FR-061, FR-062, E17, E18)
+- [X] T042 **Verifier**: Run the M1.3 checks
 
 ## M1.4: Library UI (Stories 1, 3, 6, 7)
 
