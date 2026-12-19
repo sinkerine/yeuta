@@ -35,8 +35,27 @@ test-parity: (_unavailable "M1.3")
 # Go and shader comparison.
 test-render: (_unavailable "M2.1")
 
-# Generated catalog benchmarks.
-bench: (_unavailable "M1.1")
+# Opt-in SC-001 benchmark. Large data and results stay outside the repository.
+bench:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    run=$(mktemp -d "${YEUTA_SCRATCH:?run inside nix develop}/bench-run.XXXXXXXX")
+    trap 'rm -rf -- "$run"' EXIT
+    export YEUTA_BENCH_REPORT_DIR="$YEUTA_SCRATCH/bench-results"
+    export TMPDIR="$run" YEUTA_SCRATCH="$run" YEUTA_BENCH_SERVER="$run/yeutad"
+    CGO_ENABLED=0 go build -o "$YEUTA_BENCH_SERVER" ./cmd/yeutad
+    go test -c -tags ingestbench -o "$run/ingest.test" ./tests/bench
+    "$run/ingest.test" -test.count=1 -test.v -test.run '^TestIngestSC001$' &
+    benchmark_pid=$!
+    interrupt() {
+        trap '' INT TERM
+        kill -TERM "$benchmark_pid" 2>/dev/null || true
+        wait "$benchmark_pid" || true
+        exit "$1"
+    }
+    trap 'interrupt 130' INT
+    trap 'interrupt 143' TERM
+    wait "$benchmark_pid"
 
 # Full-stack journey (Phase 1 is complete at M1.4).
 e2e: (_unavailable "M1.4")

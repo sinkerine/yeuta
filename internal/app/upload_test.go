@@ -22,6 +22,7 @@ import (
 	"github.com/sinkerine/yeuta/internal/ingest"
 	"github.com/sinkerine/yeuta/internal/storage"
 	"github.com/sinkerine/yeuta/tests/fixtures"
+	"github.com/sinkerine/yeuta/tests/originals"
 	"github.com/sinkerine/yeuta/tests/testdb"
 )
 
@@ -43,7 +44,7 @@ func newUploadTest(t *testing.T, files host.Catalog, other HasOtherAvailableOrig
 		}
 		return root.Open(key.RelPath)
 	}
-	return NewUploads("incoming", root, files, open, profiles, other), root, profiles, dir
+	return NewUploads("incoming", root, files, open, profiles, other, nil), root, profiles, dir
 }
 
 func uploadToken(t *testing.T, u *Uploads, name string) string {
@@ -136,6 +137,7 @@ func TestPutUploadRejectsBeforePublishing(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			u, root, profiles, _ := newUploadTest(t, &hosttest.Fake{}, nil)
+			originals.Guard(t, root.FS())
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			var body io.Reader = bytes.NewReader(data)
@@ -182,6 +184,7 @@ func TestPutUploadStreamsAndPreservesPublishedFile(t *testing.T) {
 		return host.ObserveResult{}, errors.New("catalog unavailable")
 	}}
 	u, root, _, _ := newUploadTest(t, fake, nil)
+	originals.Guard(t, root.FS(), "photo.ARW")
 	remaining := size - int64(len(data))
 	padding := uploadReaderFunc(func(p []byte) (int, error) {
 		if len(p) > 128<<10 {
@@ -231,6 +234,7 @@ func TestPutUploadCatalogIdentity(t *testing.T) {
 				t.Fatal(err)
 			}
 			data := uploadFixture(t, fixtures.ValidARW)
+			guard := originals.Guard(t, root.FS())
 			run := func(token string) (api.UploadResult, error) {
 				return u.PutUpload(ctx, token, bytes.NewReader(data), int64(len(data)))
 			}
@@ -244,8 +248,17 @@ func TestPutUploadCatalogIdentity(t *testing.T) {
 			wantFiles := 2
 			upload := func() api.UploadResult {
 				t.Helper()
+				before, err := originals.Capture(root.FS())
+				if err != nil {
+					t.Fatal(err)
+				}
 				result, err := run(uploadToken(t, u, "photo.ARW"))
 				if err != nil {
+					t.Fatal(err)
+				}
+				guard.AllowAddition(result.FileName)
+				before.AllowAddition(result.FileName)
+				if err := before.Check(); err != nil {
 					t.Fatal(err)
 				}
 				return result
@@ -273,6 +286,8 @@ func TestPutUploadCatalogIdentity(t *testing.T) {
 					(!*a.result.Duplicate && !*b.result.Duplicate) {
 					t.Fatalf("race results=%+v, %+v", a, b)
 				}
+				guard.AllowAddition(a.result.FileName)
+				guard.AllowAddition(b.result.FileName)
 				photoID = a.result.PhotoID
 			case "watcher first", "watcher first duplicate":
 				wantDuplicate := scenario == "watcher first duplicate"
@@ -389,5 +404,34 @@ func TestCreateUploadRejectsLongClientID(t *testing.T) {
 				t.Fatalf("oversize client_id = %v", err)
 			}
 		}
+	}
+}
+
+func TestCreateUploadReplaysChangeID(t *testing.T) {
+	pool, err := pgxpool.New(t.Context(), testdb.Open(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if err := catalog.Migrate(t.Context(), pool); err != nil {
+		t.Fatal(err)
+	}
+	uploads, _, _, _ := newUploadTest(t, &hosttest.Fake{}, nil)
+	uploads.pool = pool
+	req := api.CreateUploadRequest{WriteRequest: api.WriteRequest{ChangeID: "be2897c3-0000-4000-a000-000000000001"}, FileName: "first.arw"}
+	first, err := uploads.CreateUpload(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.FileName = "second.arw"
+	replay, err := uploads.CreateUpload(t.Context(), req)
+	if err != nil || replay != first || len(uploads.tickets) != 1 {
+		t.Fatalf("replay=%+v first=%+v err=%v tickets=%d", replay, first, err, len(uploads.tickets))
+	}
+	restarted, _, _, _ := newUploadTest(t, &hosttest.Fake{}, nil)
+	restarted.pool = pool
+	replay, err = restarted.CreateUpload(t.Context(), req)
+	if err != nil || replay != first || len(restarted.tickets) != 0 {
+		t.Fatalf("restart replay=%+v first=%+v err=%v tickets=%d", replay, first, err, len(restarted.tickets))
 	}
 }

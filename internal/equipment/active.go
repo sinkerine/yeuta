@@ -29,13 +29,19 @@ func (a *ActiveProfiles) Acquire() (*Profiles, func()) {
 // Replace excludes ingest while rematch commits and keeps the previous snapshot
 // if rematch fails. Callers serialize building and replacing reload candidates.
 func (a *ActiveProfiles) Replace(candidate *Profiles, rematch func() error) error {
+	return a.Update(func() (*Profiles, error) { return candidate, rematch() })
+}
+
+// Update excludes ingest until the caller commits the candidate. A nil
+// candidate is a no-op (for example, replay of an already applied reload).
+func (a *ActiveProfiles) Update(commit func() (*Profiles, error)) error {
 	a.gate.Lock()
 	defer a.gate.Unlock()
-	if err := rematch(); err != nil {
-		return err
+	candidate, err := commit()
+	if err == nil && candidate != nil {
+		a.snapshot.Store(candidate)
 	}
-	a.snapshot.Store(candidate)
-	return nil
+	return err
 }
 
 func (a *ActiveProfiles) Match(makeName, model, lensName string) (string, string) {

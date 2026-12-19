@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/sinkerine/yeuta/internal/dbdiag"
 )
 
 // Work reserves one worker slot for kind, so a backlog in another job type
@@ -17,9 +18,11 @@ func (q *Queue) Work(ctx context.Context, kind string, lease time.Duration, hand
 	if interval.Microseconds() <= 0 {
 		return invalidLease()
 	}
+	var backoff time.Duration
 	for ctx.Err() == nil {
 		claim, err := q.claimByType(ctx, lease, &kind)
 		if err == nil {
+			backoff = 0
 			if ctx.Err() == nil {
 				q.runClaim(ctx, claim, lease, interval, handle)
 			}
@@ -27,8 +30,13 @@ func (q *Queue) Work(ctx context.Context, kind string, lease time.Duration, hand
 		}
 		pause := 100 * time.Millisecond
 		if ctx.Err() == nil && !errors.Is(err, pgx.ErrNoRows) {
-			slog.Warn("could not claim job", "type", kind)
-			pause = time.Second
+			if backoff == 0 {
+				slog.Warn("could not claim job", "type", kind, "error", dbdiag.Cause(err))
+			}
+			backoff = min(4*time.Second, max(250*time.Millisecond, 2*backoff))
+			pause = backoff
+		} else {
+			backoff = 0
 		}
 		timer := time.NewTimer(pause)
 		select {
@@ -71,15 +79,18 @@ func (q *Queue) runClaim(ctx context.Context, claim Claim, lease, interval time.
 	err := handle(work, claim.Input)
 	close(workDone)
 	if leaseErr := <-renewed; leaseErr != nil || ctx.Err() != nil {
+		if leaseErr != nil && ctx.Err() == nil && !errors.Is(leaseErr, ErrLeaseLost) {
+			slog.Warn("could not renew job lease", "id", claim.Job.ID, "error", dbdiag.Cause(leaseErr))
+		}
 		return
 	}
 	if err != nil {
-		slog.Warn("job failed", "id", claim.Job.ID, "type", claim.Job.Type)
+		slog.Warn("job failed", "id", claim.Job.ID, "type", claim.Job.Type, "error", dbdiag.Cause(err))
 		err = q.Fail(ctx, claim, "job work did not complete")
 	} else {
 		err = q.Complete(ctx, claim, nil)
 	}
 	if err != nil && ctx.Err() == nil && !errors.Is(err, ErrLeaseLost) {
-		slog.Warn("could not finalize job", "id", claim.Job.ID, "type", claim.Job.Type)
+		slog.Warn("could not finalize job", "id", claim.Job.ID, "type", claim.Job.Type, "error", dbdiag.Cause(err))
 	}
 }

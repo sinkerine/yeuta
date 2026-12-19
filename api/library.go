@@ -152,3 +152,5 @@ type ListEquipmentResult struct {
 type ReloadEquipmentRequest = WriteRequest
 
 type ReloadEquipmentResult = ListEquipmentResult
+
+type ListEquipmentRequest struct{}

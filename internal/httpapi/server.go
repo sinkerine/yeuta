@@ -64,7 +64,9 @@ func writeError(w http.ResponseWriter, err api.Error) {
 		status = http.StatusForbidden
 	case api.NotFound:
 		status = http.StatusNotFound
-	case api.Conflict, api.Unavailable:
+	case api.Unavailable:
+		status = http.StatusServiceUnavailable
+	case api.Conflict:
 		status = http.StatusConflict
 	case api.TooMany:
 		status = http.StatusRequestEntityTooLarge

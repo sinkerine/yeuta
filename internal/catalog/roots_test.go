@@ -7,7 +7,7 @@ import (
 )
 
 func TestSyncRoots(t *testing.T) {
-	ctx, pool, files, _, _ := setupFiles(t)
+	ctx, pool, files, _, _, _ := setupFiles(t)
 	var oldID int64
 	if err := pool.QueryRow(ctx, "SELECT id FROM library_roots WHERE name='incoming'").Scan(&oldID); err != nil {
 		t.Fatal(err)
@@ -34,7 +34,7 @@ func TestSyncRoots(t *testing.T) {
 }
 
 func TestSyncRootsLeavesUnchangedRow(t *testing.T) {
-	ctx, pool, files, dir, _ := setupFiles(t)
+	ctx, pool, files, dir, _, _ := setupFiles(t)
 	var before, after string
 	const version = `SELECT xmin::text FROM library_roots WHERE name='incoming'`
 	if err := pool.QueryRow(ctx, version).Scan(&before); err != nil {
@@ -52,7 +52,7 @@ func TestSyncRootsLeavesUnchangedRow(t *testing.T) {
 }
 
 func TestSyncRootsRegistersUploadTargetWithoutReenabling(t *testing.T) {
-	ctx, pool, files, dir, _ := setupFiles(t)
+	ctx, pool, files, dir, _, _ := setupFiles(t)
 	roots := []catalog.RootConfig{{Name: "new-target", Path: dir, UploadTarget: true}}
 	for _, want := range []bool{true, false} {
 		if err := files.SyncRoots(ctx, roots); err != nil {

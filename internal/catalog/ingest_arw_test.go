@@ -9,6 +9,7 @@ import (
 	"github.com/sinkerine/yeuta/internal/equipment"
 	"github.com/sinkerine/yeuta/internal/host"
 	"github.com/sinkerine/yeuta/internal/ingest"
+	"github.com/sinkerine/yeuta/tests/originals"
 )
 
 func TestIngestARW(t *testing.T) {
@@ -25,7 +26,7 @@ func TestIngestARW(t *testing.T) {
 		{name: "corrupt", original: "corrupt.arw", limit: -1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx, pool, files, dir, open := setupFiles(t)
+			ctx, pool, files, dir, open, libraryFS := setupFiles(t)
 			profileDir := "../../equipment"
 			if tc.noProfiles {
 				profileDir = t.TempDir()
@@ -63,6 +64,7 @@ func TestIngestARW(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			originals.Guard(t, libraryFS)
 			original, err := open(key)
 			if err != nil {
 				t.Fatal(err)

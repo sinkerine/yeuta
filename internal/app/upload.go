@@ -17,6 +17,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/sinkerine/yeuta/api"
 	"github.com/sinkerine/yeuta/internal/host"
 	"github.com/sinkerine/yeuta/internal/ingest"
@@ -38,6 +40,7 @@ type uploadTicket struct {
 type HasOtherAvailableOriginal func(context.Context, int64, host.FileKey) (bool, error)
 
 type Uploads struct {
+	pool     *pgxpool.Pool
 	rootName string
 	root     *storage.Root
 	files    host.Catalog
@@ -51,8 +54,8 @@ type Uploads struct {
 
 // NewUploads binds uploads to the configured writable upload target. The caller
 // owns root; open must resolve originals through configured roots only.
-func NewUploads(rootName string, root *storage.Root, files host.Catalog, open ingest.OpenOriginal, profiles ingest.ProfileMatcher, hasOther HasOtherAvailableOriginal) *Uploads {
-	return &Uploads{rootName: rootName, root: root, files: files, open: open, profiles: profiles, hasOther: hasOther, now: time.Now, tickets: make(map[string]uploadTicket)}
+func NewUploads(rootName string, root *storage.Root, files host.Catalog, open ingest.OpenOriginal, profiles ingest.ProfileMatcher, hasOther HasOtherAvailableOriginal, pool *pgxpool.Pool) *Uploads {
+	return &Uploads{pool: pool, rootName: rootName, root: root, files: files, open: open, profiles: profiles, hasOther: hasOther, now: time.Now, tickets: make(map[string]uploadTicket)}
 }
 
 func (u *Uploads) CreateUpload(ctx context.Context, request api.CreateUploadRequest) (api.CreateUploadResult, error) {
@@ -62,30 +65,49 @@ func (u *Uploads) CreateUpload(ctx context.Context, request api.CreateUploadRequ
 	if err := ctx.Err(); err != nil {
 		return api.CreateUploadResult{}, err
 	}
-	name, err := uploadBaseName(request.FileName)
-	if err != nil {
-		return api.CreateUploadResult{}, err
-	}
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	now := u.now()
-	for token, ticket := range u.tickets {
-		if !now.Before(ticket.expires) {
-			delete(u.tickets, token)
+	var token string
+	var ticket uploadTicket
+	allocate := func(_ pgx.Tx) (api.CreateUploadResult, error) {
+		name, err := uploadBaseName(request.FileName)
+		if err != nil {
+			return api.CreateUploadResult{}, err
 		}
-	}
-	if len(u.tickets) >= uploadTokenLimit {
-		return api.CreateUploadResult{}, api.Error{Code: api.TooMany, Message: "too many outstanding upload URLs; try again when some expire"}
-	}
-	token := rand.Text()
-	for { // Never invalidate a live ticket, even if the generator repeats.
-		if _, exists := u.tickets[token]; !exists {
-			break
+		now := u.now()
+		for key, existing := range u.tickets {
+			if !now.Before(existing.expires) {
+				delete(u.tickets, key)
+			}
 		}
-		token = rand.Text()
+		if len(u.tickets) >= uploadTokenLimit {
+			return api.CreateUploadResult{}, api.Error{Code: api.TooMany, Message: "too many outstanding upload URLs; try again when some expire"}
+		}
+		for {
+			token = rand.Text()
+			if _, exists := u.tickets[token]; !exists {
+				break
+			}
+		}
+		ticket = uploadTicket{name: name, expires: now.Add(uploadTokenTTL)}
+		return api.CreateUploadResult{UploadURL: "/api/v1/uploads/" + token}, nil
 	}
-	u.tickets[token] = uploadTicket{name: name, expires: now.Add(uploadTokenTTL)}
-	return api.CreateUploadResult{UploadURL: "/api/v1/uploads/" + token}, nil
+	var result api.CreateUploadResult
+	var err error
+	if request.ChangeID == "" {
+		result, err = allocate(nil)
+	} else {
+		if u.pool == nil {
+			return result, api.Error{Code: api.Unavailable, Message: "upload change recording is unavailable"}
+		}
+		result, err = applyChange(ctx, u.pool, request.WriteRequest, allocate)
+	}
+	// A replay returns the recorded URL without recreating a used, expired, or
+	// process-local ticket. A newly allocated ticket is published after commit.
+	if err == nil && token != "" {
+		u.tickets[token] = ticket
+	}
+	return result, err
 }
 
 func uploadBaseName(name string) (string, error) {

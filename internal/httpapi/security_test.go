@@ -116,7 +116,7 @@ func TestWriteError(t *testing.T) {
 		api.ForbiddenOrigin: http.StatusForbidden,
 		api.NotFound:        http.StatusNotFound,
 		api.Conflict:        http.StatusConflict,
-		api.Unavailable:     http.StatusConflict,
+		api.Unavailable:     http.StatusServiceUnavailable,
 		api.TooMany:         http.StatusRequestEntityTooLarge,
 		api.StorageFull:     http.StatusInsufficientStorage,
 	} {

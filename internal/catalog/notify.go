@@ -2,11 +2,13 @@ package catalog
 
 import (
 	"context"
+	"log/slog"
 	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/sinkerine/yeuta/internal/change"
+	"github.com/sinkerine/yeuta/internal/dbdiag"
 )
 
 const (
@@ -128,6 +130,9 @@ func (l *ChangeListener) run(dsn string, conn *pgx.Conn) {
 			continue
 		}
 
+		if l.ctx.Err() == nil {
+			slog.Warn("catalog change listener disconnected", "error", dbdiag.Cause(err, dsn))
+		}
 		l.mu.Lock()
 		l.reconnecting = make(chan struct{})
 		for subscriber := range l.subscribers {
@@ -136,16 +141,18 @@ func (l *ChangeListener) run(dsn string, conn *pgx.Conn) {
 		l.mu.Unlock()
 		closeChangeConnection(conn)
 
+		delay := changeReconnectDelay
 		for {
 			select {
 			case <-l.ctx.Done():
 				return
-			case <-time.After(changeReconnectDelay):
+			case <-time.After(delay):
 			}
 			conn, err = listenForChanges(l.ctx, dsn)
 			if err == nil {
 				break
 			}
+			delay = min(4*time.Second, 2*delay)
 		}
 
 		l.mu.Lock()

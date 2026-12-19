@@ -3,6 +3,7 @@ package catalog_test
 import (
 	"context"
 	"encoding/json"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/sinkerine/yeuta/internal/host"
 	"github.com/sinkerine/yeuta/internal/ingest"
 	"github.com/sinkerine/yeuta/tests/fixtures"
+	"github.com/sinkerine/yeuta/tests/originals"
 	"github.com/sinkerine/yeuta/tests/testdb"
 )
 
@@ -37,23 +39,30 @@ func (q *watchQueue) EnqueueOnce(_ context.Context, kind string, _ int, input js
 }
 
 type watchFixture struct {
-	t       *testing.T
-	pool    *pgxpool.Pool
-	files   *catalog.Files
-	root    string
-	now     time.Time
-	q       *watchQueue
-	watcher *ingest.Watcher
-	folders []api.FolderRef
+	libraryFS fs.FS
+	t         *testing.T
+	pool      *pgxpool.Pool
+	files     *catalog.Files
+	root      string
+	now       time.Time
+	q         *watchQueue
+	watcher   *ingest.Watcher
+	folders   []api.FolderRef
 }
 
 func setupWatch(t *testing.T, paths ...string) *watchFixture {
 	t.Helper()
-	f := &watchFixture{t: t, root: filepath.Join(t.TempDir(), "root"), now: time.Unix(1740000000, 0), q: &watchQueue{active: make(map[string]json.RawMessage)}}
+	base := t.TempDir()
+	f := &watchFixture{t: t, root: filepath.Join(base, "root"), now: time.Unix(1740000000, 0), q: &watchQueue{active: make(map[string]json.RawMessage)}}
 	if err := os.Mkdir(f.root, 0700); err != nil {
 		t.Fatal(err)
 	}
-	var err error
+	root, err := os.OpenRoot(filepath.Join(base, "root"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = root.Close() })
+	f.libraryFS = root.FS()
 	f.pool, err = pgxpool.New(t.Context(), testdb.Open(t))
 	if err != nil {
 		t.Fatal(err)
@@ -94,6 +103,9 @@ func (f *watchFixture) exec(sql string, args ...any) {
 	}
 }
 func (f *watchFixture) scan() {
+	if _, err := os.ReadDir(f.root); err == nil {
+		defer originals.Protect(f.t, f.libraryFS)()
+	}
 	f.t.Helper()
 	if err := f.watcher.Scan(f.t.Context()); err != nil {
 		f.t.Fatal(err)
@@ -155,6 +167,7 @@ func (f *watchFixture) rename(from, to string) {
 	}
 }
 func (f *watchFixture) hashJobs(want int) {
+	defer originals.Protect(f.t, f.libraryFS)()
 	f.t.Helper()
 	got := 0
 	for key, input := range f.q.active {

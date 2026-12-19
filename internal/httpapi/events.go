@@ -1,10 +1,12 @@
 package httpapi
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"time"
 
+	"github.com/sinkerine/yeuta/api"
 	"github.com/sinkerine/yeuta/internal/catalog"
 )
 
@@ -21,10 +23,12 @@ func RegisterEvents(mux *http.ServeMux, changes *catalog.ChangeListener) {
 func serveEvents(changes *catalog.ChangeListener, heartbeat time.Duration) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
-		subscription, err := changes.Subscribe(ctx)
+		subscribeCtx, cancel := context.WithTimeout(ctx, time.Second)
+		subscription, err := changes.Subscribe(subscribeCtx)
+		cancel()
 		if err != nil {
 			if ctx.Err() == nil {
-				http.Error(w, "event listener stopped", http.StatusServiceUnavailable)
+				writeError(w, api.Error{Code: api.Unavailable, Message: "catalog event listener is reconnecting"})
 			}
 			return
 		}

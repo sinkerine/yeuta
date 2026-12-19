@@ -7,6 +7,8 @@ import (
 	"image/jpeg"
 	"io"
 	"slices"
+
+	"golang.org/x/image/draw"
 )
 
 // ErrNoPreview means the original has no usable embedded preview. Use a placeholder.
@@ -66,18 +68,29 @@ func thumbnailSizeAllowed(cfg image.Config) bool {
 
 func orientedThumbnail(src image.Image, orientation uint32, edge int) *image.RGBA {
 	bounds := src.Bounds()
-	sw, sh := bounds.Dx(), bounds.Dy()
-	w, h := sw, sh
-	if orientation >= 5 {
-		w, h = h, w
-	}
-	longest := max(w, h)
+	longest := max(bounds.Dx(), bounds.Dy())
 	edge = min(longest, edge)
-	dw, dh := max(1, (w*edge+longest/2)/longest), max(1, (h*edge+longest/2)/longest)
+	sw := max(1, (bounds.Dx()*edge+longest/2)/longest)
+	sh := max(1, (bounds.Dy()*edge+longest/2)/longest)
+	// Filter in the source orientation, then apply the exact EXIF transform
+	// to the smaller pixel buffer. CatmullRom widens its filter on downscales.
+	scaled := image.NewRGBA(image.Rect(0, 0, sw, sh))
+	if scaled.Rect.Size() == bounds.Size() {
+		draw.Draw(scaled, scaled.Rect, src, bounds.Min, draw.Src)
+	} else {
+		draw.CatmullRom.Scale(scaled, scaled.Rect, src, bounds, draw.Src, nil)
+	}
+	if orientation <= 1 || orientation > 8 {
+		return scaled
+	}
+	dw, dh := sw, sh
+	if orientation >= 5 {
+		dw, dh = sh, sw
+	}
 	out := image.NewRGBA(image.Rect(0, 0, dw, dh))
 	for y := range dh {
 		for x := range dw {
-			u, v := x*w/dw, y*h/dh
+			u, v := x, y
 			switch orientation {
 			case 2:
 				u = sw - 1 - u
@@ -94,7 +107,8 @@ func orientedThumbnail(src image.Image, orientation uint32, edge int) *image.RGB
 			case 8:
 				u, v = sw-1-v, u
 			}
-			out.Set(x, y, src.At(bounds.Min.X+u, bounds.Min.Y+v))
+			i, j := scaled.PixOffset(u, v), out.PixOffset(x, y)
+			copy(out.Pix[j:j+4], scaled.Pix[i:i+4])
 		}
 	}
 	return out

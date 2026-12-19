@@ -17,14 +17,17 @@ import (
 	"github.com/sinkerine/yeuta/internal/host/hosttest"
 	"github.com/sinkerine/yeuta/internal/storage"
 	"github.com/sinkerine/yeuta/tests/fixtures"
+	"github.com/sinkerine/yeuta/tests/originals"
 )
 
 func TestRegisterUploads(t *testing.T) {
-	root, err := storage.OpenRoot(t.TempDir())
+	libraryDir := t.TempDir()
+	root, err := storage.OpenRoot(libraryDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = root.Close() }()
+	t.Cleanup(func() { _ = root.Close() })
+	originals.Guard(t, root.FS(), "camera.ARW")
 	profiles, err := equipment.Reload("../../equipment", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -35,7 +38,7 @@ func TestRegisterUploads(t *testing.T) {
 		return host.ObserveResult{File: host.File{PhotoID: 12, Key: o.Key}}, nil
 	}}
 	uploads := app.NewUploads("incoming", root, files, func(key host.FileKey) (*os.File, error) { return root.Open(key.RelPath) }, profiles,
-		func(context.Context, int64, host.FileKey) (bool, error) { return true, nil })
+		func(context.Context, int64, host.FileKey) (bool, error) { return true, nil }, nil)
 	server := NewServer("", []string{"example.com"}, nil, func(mux *http.ServeMux) { RegisterUploads(mux, uploads) })
 	post := func(body string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()

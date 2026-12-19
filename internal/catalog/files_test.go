@@ -3,6 +3,7 @@ package catalog_test
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sync"
@@ -15,10 +16,11 @@ import (
 	"github.com/sinkerine/yeuta/internal/host"
 	"github.com/sinkerine/yeuta/internal/ingest"
 	"github.com/sinkerine/yeuta/internal/storage"
+	"github.com/sinkerine/yeuta/tests/originals"
 	"github.com/sinkerine/yeuta/tests/testdb"
 )
 
-func setupFiles(t *testing.T) (context.Context, *pgxpool.Pool, *catalog.Files, string, ingest.OpenOriginal) {
+func setupFiles(t *testing.T) (context.Context, *pgxpool.Pool, *catalog.Files, string, ingest.OpenOriginal, fs.FS) {
 	t.Helper()
 	ctx := t.Context()
 	pool, err := pgxpool.New(ctx, testdb.Open(t))
@@ -43,11 +45,11 @@ func setupFiles(t *testing.T) (context.Context, *pgxpool.Pool, *catalog.Files, s
 	}
 	t.Cleanup(func() { _ = root.Close() })
 	open := func(key host.FileKey) (*os.File, error) { return root.Open(key.RelPath) }
-	return ctx, pool, files, dir, open
+	return ctx, pool, files, dir, open, root.FS()
 }
 
 func TestFilesIdentity(t *testing.T) {
-	ctx, pool, files, dir, open := setupFiles(t)
+	ctx, pool, files, dir, open, libraryFS := setupFiles(t)
 	write := func(name string, data []byte) host.FileKey {
 		t.Helper()
 		if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
@@ -56,6 +58,7 @@ func TestFilesIdentity(t *testing.T) {
 		return host.FileKey{Root: "incoming", RelPath: name}
 	}
 	observe := func(key host.FileKey, hash *[32]byte) (host.File, error) {
+		defer originals.Protect(t, libraryFS)()
 		return ingest.Identify(ctx, files, open, host.Observation{Key: key, ContentHash: hash})
 	}
 	require := func(key host.FileKey, hash *[32]byte) host.File {
@@ -159,7 +162,7 @@ func shaTest(t *testing.T, ctx context.Context, open ingest.OpenOriginal, key ho
 }
 
 func TestFilesStaleAndScope(t *testing.T) {
-	ctx, pool, files, _, _ := setupFiles(t)
+	ctx, pool, files, _, _, _ := setupFiles(t)
 	o := host.Observation{Key: host.FileKey{Root: "incoming", RelPath: "a/b.arw"}, Size: 2, MTime: time.Now(), QuickKey: [32]byte{1}}
 	first, err := files.ObserveFile(ctx, o)
 	if err != nil {

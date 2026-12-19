@@ -13,7 +13,7 @@ import (
 )
 
 func TestFilesWatchedFoldersAndScanState(t *testing.T) {
-	ctx, pool, files, _, _ := setupFiles(t)
+	ctx, pool, files, _, _, _ := setupFiles(t)
 	for _, query := range []string{
 		`INSERT INTO computers(id,name,kind) VALUES ('00000000-0000-0000-0000-000000000002','other computer','desktop')`,
 		`INSERT INTO library_roots(computer_id,name,path) SELECT id,'remote','/fixture' FROM computers WHERE name='other computer'`,
@@ -49,7 +49,7 @@ func TestFilesWatchedFoldersAndScanState(t *testing.T) {
 }
 
 func TestFilesReportRecordedHash(t *testing.T) {
-	ctx, _, files, dir, open := setupFiles(t)
+	ctx, _, files, dir, open, _ := setupFiles(t)
 	key := host.FileKey{Root: "incoming", RelPath: "one.arw"}
 	if err := os.WriteFile(filepath.Join(dir, key.RelPath), []byte("generated original"), 0600); err != nil {
 		t.Fatal(err)

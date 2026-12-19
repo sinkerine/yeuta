@@ -184,3 +184,35 @@ func TestThumbnailReportsUnusablePreview(t *testing.T) {
 		t.Fatalf("unusable preview: %d bytes, %v", out.Len(), err)
 	}
 }
+
+func TestWriteThumbnailChoosesSmallestCoveringPreview(t *testing.T) {
+	var data bytes.Buffer
+	info := ARW{}
+	for i, edge := range []int{1600, 800, 2300, 1200} {
+		im := image.NewGray(image.Rect(0, 0, edge, 16))
+		for j := range im.Pix {
+			im.Pix[j] = uint8(50 * i)
+		}
+		offset := data.Len()
+		if err := jpeg.Encode(&data, im, nil); err != nil {
+			t.Fatal(err)
+		}
+		info.previews = append(info.previews, arwSpan{offset: int64(offset), length: int64(data.Len() - offset)})
+	}
+	for _, test := range []struct {
+		edge  int
+		value uint8
+	}{{1024, 150}, {3000, 100}, {500, 50}} {
+		var out bytes.Buffer
+		if err := WriteThumbnail(&out, bytes.NewReader(data.Bytes()), info, test.edge); err != nil {
+			t.Fatal(err)
+		}
+		im, err := jpeg.Decode(&out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := color.GrayModel.Convert(im.At(0, 0)).(color.Gray).Y; got != test.value {
+			t.Errorf("edge %d selected gray %d, want %d", test.edge, got, test.value)
+		}
+	}
+}

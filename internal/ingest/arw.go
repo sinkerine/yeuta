@@ -23,9 +23,10 @@ type ARW struct {
 type arwSpan struct{ offset, length int64 }
 
 type tiffReader struct {
-	file  io.ReaderAt
-	size  int64
-	order binary.ByteOrder
+	file             io.ReaderAt
+	size             int64
+	order            binary.ByteOrder
+	skipPayloadTails bool
 }
 
 type tiffValue struct {
@@ -48,7 +49,17 @@ var errIncompleteTIFF = errors.New("incomplete TIFF data")
 // InspectARW checks TIFF directories and data extents and extracts EXIF without
 // decoding the RAW or previews. The caller separately checks settling by size and mtime.
 func InspectARW(file io.ReaderAt, size int64) (ARW, error) {
-	t := tiffReader{file: file, size: size}
+	return inspectARW(file, size, false)
+}
+
+// InspectARWPreviews locates previews in a cataloged original without probing
+// payload tails. The thumbnail decoder checks the chosen JPEG itself.
+func InspectARWPreviews(file io.ReaderAt, size int64) (ARW, error) {
+	return inspectARW(file, size, true)
+}
+
+func inspectARW(file io.ReaderAt, size int64, skipPayloadTails bool) (ARW, error) {
+	t := tiffReader{file: file, size: size, skipPayloadTails: skipPayloadTails}
 	result, err := t.inspect()
 	if err != nil {
 		return ARW{}, fmt.Errorf("inspect ARW: %w", err)
@@ -150,8 +161,10 @@ func (t *tiffReader) inspect() (ARW, error) {
 		return ARW{}, fmt.Errorf("%w: no RAW data", errIncompleteTIFF)
 	}
 	// Check the declared RAW payload, not unrelated padding at physical EOF.
-	if err := t.checkTail(raw); err != nil {
-		return ARW{}, fmt.Errorf("RAW data: %w", err)
+	if !t.skipPayloadTails {
+		if err := t.checkTail(raw); err != nil {
+			return ARW{}, fmt.Errorf("RAW data: %w", err)
+		}
 	}
 	w, h := result.Metadata.Width, result.Metadata.Height
 	if result.orientation >= 5 {
@@ -367,8 +380,10 @@ func (t *tiffReader) imageData(tags map[uint16]tiffValue, info *ARW) (arwSpan, e
 				if len(info.previews) >= maxPreviews {
 					return arwSpan{}, errInvalidTIFF
 				}
-				if err := t.checkTail(span); err != nil {
-					return arwSpan{}, fmt.Errorf("embedded preview: %w", err)
+				if !t.skipPayloadTails {
+					if err := t.checkTail(span); err != nil {
+						return arwSpan{}, fmt.Errorf("embedded preview: %w", err)
+					}
 				}
 				info.previews = append(info.previews, span)
 			} else if raw && span.end() > last.end() {

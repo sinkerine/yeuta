@@ -39,7 +39,7 @@ func (q *Queue) Enqueue(ctx context.Context, jobType string, priority int, input
 	var id int64
 	err := pgx.BeginFunc(ctx, q.pool, func(tx pgx.Tx) error {
 		var err error
-		id, err = insertJob(ctx, tx, jobType, priority, input)
+		id, err = EnqueueTx(ctx, tx, jobType, priority, input)
 		return err
 	})
 	return id, err
@@ -60,14 +60,14 @@ func (q *Queue) EnqueueOnce(ctx context.Context, jobType string, priority int, i
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		id, err = insertJob(ctx, tx, jobType, priority, input)
+		id, err = EnqueueTx(ctx, tx, jobType, priority, input)
 		created = err == nil
 		return err
 	})
 	return id, created && err == nil, err
 }
 
-func insertJob(ctx context.Context, tx pgx.Tx, jobType string, priority int, input json.RawMessage) (int64, error) {
+func EnqueueTx(ctx context.Context, tx pgx.Tx, jobType string, priority int, input json.RawMessage) (int64, error) {
 	var id int64
 	if err := tx.QueryRow(ctx, `INSERT INTO jobs (type, priority, input) VALUES ($1, $2, $3)
         RETURNING id`, jobType, priority, input).Scan(&id); err != nil {
@@ -224,8 +224,14 @@ func (q *Queue) updateClaim(ctx context.Context, claim Claim, set, changedExpr s
 // Terminal jobs are unaffected.
 func (q *Queue) Cancel(ctx context.Context, id int64) error {
 	return pgx.BeginFunc(ctx, q.pool, func(tx pgx.Tx) error {
-		var changed, found bool
-		err := tx.QueryRow(ctx, `
+		return CancelTx(ctx, tx, id)
+	})
+}
+
+// CancelTx records cancellation in the transaction owned by the caller.
+func CancelTx(ctx context.Context, tx pgx.Tx, id int64) error {
+	var changed, found bool
+	err := tx.QueryRow(ctx, `
 		WITH cancelled AS (
 			UPDATE jobs SET cancel_requested = true,
 				state = CASE WHEN state = 'queued' THEN 'cancelled' ELSE state END,
@@ -235,17 +241,16 @@ func (q *Queue) Cancel(ctx context.Context, id int64) error {
 			RETURNING id
 		)
 		SELECT EXISTS (SELECT 1 FROM cancelled), EXISTS (SELECT 1 FROM jobs WHERE id = $1)`, id).Scan(&changed, &found)
-		if err != nil {
-			return err
-		}
-		if changed {
-			return recordJobs(ctx, tx, []int64{id})
-		}
-		if !found {
-			return api.Error{Code: api.NotFound, Message: "job not found"}
-		}
-		return nil
-	})
+	if err != nil {
+		return err
+	}
+	if changed {
+		return recordJobs(ctx, tx, []int64{id})
+	}
+	if !found {
+		return api.Error{Code: api.NotFound, Message: "job not found"}
+	}
+	return nil
 }
 
 func recordJobs(ctx context.Context, tx pgx.Tx, ids []int64) error {

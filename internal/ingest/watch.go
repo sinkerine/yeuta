@@ -139,6 +139,8 @@ func (w *Watcher) dispatchScans(ctx context.Context, events <-chan fsnotify.Even
 	}
 	request := err != nil || !created
 	urgent := false
+	var backoff time.Duration
+	var retryAt time.Time
 	for {
 		select {
 		case <-ctx.Done():
@@ -169,7 +171,7 @@ func (w *Watcher) dispatchScans(ctx context.Context, events <-chan fsnotify.Even
 			if due != 0 && now.UnixNano() >= due && w.settleAt.CompareAndSwap(due, 0) {
 				request = true
 			}
-			if !urgent && (!request || now.UnixNano() < w.eventScanReadyAt.Load()) {
+			if now.Before(retryAt) || !urgent && (!request || now.UnixNano() < w.eventScanReadyAt.Load()) {
 				continue
 			}
 			created, err := w.enqueueScan(ctx)
@@ -177,8 +179,12 @@ func (w *Watcher) dispatchScans(ctx context.Context, events <-chan fsnotify.Even
 				return nil
 			}
 			if err != nil {
+				backoff = min(4*time.Second, max(250*time.Millisecond, 2*backoff))
+				retryAt = now.Add(backoff)
 				continue // Keep requests pending through catalog outages.
 			}
+			backoff = 0
+			retryAt = time.Time{}
 			// A running scan may already have walked the changed directory. Retry
 			// after it finishes instead of losing the event behind deduplication.
 			if created {
@@ -198,7 +204,29 @@ func (w *Watcher) enqueueScan(ctx context.Context) (bool, error) {
 func (w *Watcher) HandleJob(ctx context.Context, kind string, input json.RawMessage) error {
 	switch kind {
 	case ScanJob:
-		return w.Scan(ctx)
+		var folder api.FolderRef
+		if err := json.Unmarshal(input, &folder); err != nil {
+			return fmt.Errorf("decode ingest scan job: %w", err)
+		}
+		if folder.Root == "" {
+			return w.Scan(ctx)
+		}
+		if _, ok := w.config.Roots[folder.Root]; !ok || !validWatchPath(folder.Path) {
+			return errors.New("invalid ingest scan folder")
+		}
+		for {
+			pending := false
+			if err := w.scan(ctx, &folder, &pending); err != nil || !pending {
+				return err
+			}
+			timer := time.NewTimer(w.config.Settle)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return ctx.Err()
+			case <-timer.C:
+			}
+		}
 	case HashJob:
 		var version host.File
 		if err := json.Unmarshal(input, &version); err != nil {
@@ -250,7 +278,9 @@ func validWatchPath(name string) bool {
 
 // Scan examines arrivals across all registered watches before reconciling
 // removals. It serializes scans, but never waits for ordinary full hash jobs.
-func (w *Watcher) Scan(ctx context.Context) error {
+func (w *Watcher) Scan(ctx context.Context) error { return w.scan(ctx, nil, nil) }
+
+func (w *Watcher) scan(ctx context.Context, extra *api.FolderRef, pending *bool) error {
 	w.scanMu.Lock()
 	defer w.scanMu.Unlock()
 	started := w.config.Now()
@@ -269,7 +299,8 @@ func (w *Watcher) Scan(ctx context.Context) error {
 	var keys []host.FileKey
 	var scans []*folderScan
 	for _, watch := range watches {
-		if !watch.Enabled {
+		explicit := extra != nil && watchFolder(watch.Folder) == watchFolder(*extra)
+		if !watch.Enabled && !explicit {
 			continue
 		}
 		folder := watchFolder(watch.Folder)
@@ -280,7 +311,11 @@ func (w *Watcher) Scan(ctx context.Context) error {
 		for _, file := range files {
 			observed[file.Key] = file
 		}
-		scan := w.walk(ctx, folder, dirs)
+		scanDirs := dirs
+		if !watch.Enabled {
+			scanDirs = nil
+		}
+		scan := w.walk(ctx, folder, scanDirs)
 		scans = append(scans, scan)
 		for key, info := range scan.files {
 			if _, seen := disk[key]; !seen {
@@ -307,6 +342,10 @@ func (w *Watcher) Scan(ctx context.Context) error {
 		}
 	}
 	var settling bool
+	explicitNeedsScan := false
+	insideExplicit := func(key host.FileKey) bool {
+		return extra != nil && key.Root == extra.Root && withinWatch(extra.Path, key.RelPath)
+	}
 	problems := make(map[host.FileKey]api.FolderProblem)
 	var scanErrors []error
 	for _, key := range keys {
@@ -330,6 +369,7 @@ func (w *Watcher) Scan(ctx context.Context) error {
 		}
 		if now.Sub(prior.since) < w.config.Settle {
 			settling = true
+			explicitNeedsScan = explicitNeedsScan || insideExplicit(key)
 			problems[key] = problem(api.FolderProblemIncomplete, "waiting for size and modification time to settle")
 			w.samples[key] = prior
 			continue
@@ -341,6 +381,7 @@ func (w *Watcher) Scan(ctx context.Context) error {
 				problems[key] = watchProblem(err)
 				if errors.Is(err, ErrOriginalChanged) || errors.Is(err, fs.ErrNotExist) {
 					settling = true
+					explicitNeedsScan = explicitNeedsScan || insideExplicit(key)
 				}
 				w.samples[key] = prior
 				continue
@@ -382,6 +423,7 @@ func (w *Watcher) Scan(ctx context.Context) error {
 				nextMissing[key] = since
 			}
 			needsScan = true
+			explicitNeedsScan = explicitNeedsScan || insideExplicit(key)
 			continue
 		}
 		if err := w.catalog.MarkMissing(ctx, version); err != nil && !isConflict(err) {
@@ -396,6 +438,9 @@ func (w *Watcher) Scan(ctx context.Context) error {
 		}
 	}
 	w.missing = nextMissing
+	if pending != nil {
+		*pending = explicitNeedsScan
+	}
 	if needsScan {
 		w.settleAt.Store(w.config.Now().Add(w.config.Settle).UnixNano())
 	} else {
@@ -576,7 +621,7 @@ func (w *Watcher) walk(ctx context.Context, folder api.FolderRef, dirs map[strin
 			return nil
 		}
 		if entry.IsDir() {
-			if w.notify != nil {
+			if w.notify != nil && dirs != nil {
 				absolute := filepath.Join(dir, filepath.FromSlash(name))
 				if !dirs[absolute] {
 					if err := w.notify.Add(absolute); err != nil {

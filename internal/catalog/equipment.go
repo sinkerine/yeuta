@@ -27,6 +27,18 @@ func RematchEquipment(ctx context.Context, pool *pgxpool.Pool, profiles *equipme
 		return 0, fmt.Errorf("begin equipment rematch: %w", err)
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	count, err := RematchEquipmentTx(ctx, tx, profiles)
+	if err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, fmt.Errorf("commit equipment rematch: %w", err)
+	}
+	return count, nil
+}
+
+// RematchEquipmentTx lets the caller record the write result atomically.
+func RematchEquipmentTx(ctx context.Context, tx pgx.Tx, profiles *equipment.Profiles) (int64, error) {
 	// Match each distinct EXIF tuple once in Go, using the same Unicode rules as ingest.
 	rows, err := tx.Query(ctx, `SELECT DISTINCT coalesce(camera_make, '') COLLATE "C",
    coalesce(camera_model, '') COLLATE "C", coalesce(lens_name, '') COLLATE "C" FROM photos`)
@@ -80,9 +92,6 @@ func RematchEquipment(ctx context.Context, pool *pgxpool.Pool, profiles *equipme
 	}
 	if err := recordChange(ctx, tx, api.ChangePhoto, ids, "camera_profile_id", "lens_profile_id", "develop_status", "error", "revision"); err != nil {
 		return 0, err
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return 0, fmt.Errorf("commit equipment rematch: %w", err)
 	}
 	return int64(len(ids)), nil
 }

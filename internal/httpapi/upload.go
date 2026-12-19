@@ -3,10 +3,12 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 
 	"github.com/sinkerine/yeuta/api"
 	"github.com/sinkerine/yeuta/internal/app"
+	"github.com/sinkerine/yeuta/internal/dbdiag"
 )
 
 // RegisterUploads installs the create and raw-body upload routes on the trusted mux.
@@ -23,7 +25,7 @@ func RegisterUploads(mux *http.ServeMux, uploads *app.Uploads) {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		writeUploadResult(w, result)
+		writeJSON(w, result)
 	})
 	mux.HandleFunc("PUT /api/v1/uploads/{token}", func(w http.ResponseWriter, r *http.Request) {
 		result, err := uploads.PutUpload(r.Context(), r.PathValue("token"), r.Body, r.ContentLength)
@@ -31,11 +33,11 @@ func RegisterUploads(mux *http.ServeMux, uploads *app.Uploads) {
 			writeUploadError(w, err)
 			return
 		}
-		writeUploadResult(w, result)
+		writeJSON(w, result)
 	})
 }
 
-func writeUploadResult(w http.ResponseWriter, result any) {
+func writeJSON(w http.ResponseWriter, result any) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(result)
 }
@@ -44,6 +46,9 @@ func writeUploadError(w http.ResponseWriter, err error) {
 	var reply api.Error
 	if !errors.As(err, &reply) {
 		reply = api.Error{Code: api.Unavailable, Message: "upload request could not be completed"}
+	}
+	if reply.Code == api.Unavailable {
+		slog.Warn("upload request failed", "error", dbdiag.Cause(err))
 	}
 	writeError(w, reply)
 }

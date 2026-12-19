@@ -5,10 +5,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -19,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/sinkerine/yeuta/api"
 	"github.com/sinkerine/yeuta/tests/fixtures"
+	"github.com/sinkerine/yeuta/tests/originals"
 	"github.com/sinkerine/yeuta/tests/testdb"
 )
 
@@ -37,6 +40,21 @@ func TestServerIngestUploadRestartShutdown(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	photosRoot, err := os.OpenRoot(filepath.Join(dir, "photos"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = photosRoot.Close() })
+	photosFS := photosRoot.FS()
+	uploadsRoot, err := os.OpenRoot(filepath.Join(dir, "uploads"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = uploadsRoot.Close() })
+	incomingFS := uploadsRoot.FS()
+
+	originals.Guard(t, photosFS, "watched.arw", "after-restart.arw")
+	originals.Guard(t, incomingFS, "upload.arw", "uncataloged.arw")
 	cfg := config{DatabaseURLFile: dbFile, EquipmentDir: equipmentDir, CacheDir: t.TempDir(), DataDir: t.TempDir(),
 		Ingest: ingestConfig{SettleSeconds: 1, RescanMinutes: 1}, Roots: []rootConfig{{Name: "photos", Path: photos, ReadOnly: true}, {Name: "incoming", Path: incoming, UploadTarget: true}}}
 	pool, err := pgxpool.New(ctx, dsn)
@@ -116,18 +134,16 @@ func TestServerIngestUploadRestartShutdown(t *testing.T) {
 		defer shutdown()
 		stream := do("GET", base+"/api/v1/events", "", nil)
 		defer func() { _ = stream.Body.Close() }()
-		if _, err := pool.Exec(ctx, `INSERT INTO watched_folders(root_id,rel_path) SELECT id,'.' FROM library_roots WHERE name='photos'`); err != nil {
-			t.Fatal(err)
+		watch := do("POST", base+"/api/v1/folders/update", "application/json", strings.NewReader(`{"folder":{"root":"photos","path":"."},"action":"watch","client_name":"integration"}`))
+		_ = watch.Body.Close()
+		rescan := do("POST", base+"/api/v1/folders/update", "application/json", strings.NewReader(`{"folder":{"root":"photos","path":"."},"action":"rescan","client_name":"integration"}`))
+		var scan api.UpdateLibraryFolderResult
+		scanErr := json.NewDecoder(rescan.Body).Decode(&scan)
+		_ = rescan.Body.Close()
+		if scanErr != nil || scan.JobID == nil {
+			t.Fatalf("rescan: %+v %v", scan, scanErr)
 		}
-		// Wait for a startup scan with the photos watch before copying a file. A
-		// second copy in the upload root is unnecessary; it is auto-registered.
-		rescan := func() {
-			_, err := pool.Exec(ctx, `INSERT INTO jobs(type,input) VALUES ('ingest_scan','{}')`)
-			if err != nil {
-				t.Fatal(err)
-			}
-		}
-		rescan()
+
 		for {
 			var scanned bool
 			err := pool.QueryRow(ctx, `SELECT w.last_scan_at IS NOT NULL FROM watched_folders w JOIN library_roots r ON r.id=w.root_id WHERE r.name='photos'`).Scan(&scanned)
@@ -142,6 +158,7 @@ func TestServerIngestUploadRestartShutdown(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(photos, "watched.arw"), generated(101), 0600); err != nil {
 			t.Fatal(err)
 		}
+		originals.Guard(t, photosFS, "after-restart.arw")
 		reader := bufio.NewReader(stream.Body)
 		for {
 			line, err := reader.ReadString('\n')
@@ -171,6 +188,7 @@ func TestServerIngestUploadRestartShutdown(t *testing.T) {
 		}
 		_ = put.Body.Close()
 		waitCatalog(2)
+		originals.Guard(t, incomingFS, "uncataloged.arw")
 	}()
 	// Simulate a published file whose catalog transaction did not take effect.
 	if err := os.WriteFile(filepath.Join(incoming, "uncataloged.arw"), generated(103), 0600); err != nil {
@@ -180,6 +198,77 @@ func TestServerIngestUploadRestartShutdown(t *testing.T) {
 	stream := do("GET", base+"/api/v1/events", "", nil)
 	defer func() { _ = stream.Body.Close() }()
 	waitCatalog(3)
+	originals.Guard(t, incomingFS)
+	var dataDir string
+	if err := pool.QueryRow(ctx, "SHOW data_directory").Scan(&dataDir); err != nil {
+		t.Fatal(err)
+	}
+	pgctl := func(args ...string) {
+		t.Helper()
+		if out, err := exec.CommandContext(ctx, "pg_ctl", append([]string{"-D", dataDir, "-w"}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("pg_ctl %v: %v\n%s", args, err, out)
+		}
+	}
+	pgctl("stop", "-m", "fast")
+	outage, err := client.Get(base + "/api/v1/folders")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var unavailable api.ErrorResponse
+	decodeErr := json.NewDecoder(outage.Body).Decode(&unavailable)
+	_ = outage.Body.Close()
+	if outage.StatusCode != http.StatusServiceUnavailable || decodeErr != nil || unavailable.Error.Code != api.Unavailable || strings.Contains(unavailable.Error.Message, dsn) {
+		t.Fatalf("outage: %s %+v %v", outage.Status, unavailable, decodeErr)
+	}
+	pgctl("restart", "-l", filepath.Join(dir, "restarted-postgres.log"))
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if out, err := exec.CommandContext(cleanup, "pg_ctl", "-D", dataDir, "-w", "stop", "-m", "fast").CombinedOutput(); err != nil {
+			t.Errorf("stop restarted postgres: %v (%s)", err, out)
+		}
+	}()
+	if err := os.WriteFile(filepath.Join(photos, "after-restart.arw"), generated(104), 0600); err != nil {
+		t.Fatal(err)
+	}
+	waitCatalog(4)
+	recovered := do("GET", base+"/api/v1/folders", "", nil)
+	_ = recovered.Body.Close()
+	var photoID int64
+	if err := pool.QueryRow(ctx, `SELECT photo_id FROM photo_files WHERE file_name='after-restart.arw'`).Scan(&photoID); err != nil {
+		t.Fatal(err)
+	}
+	photoURL := fmt.Sprintf("%s/api/v1/photos/%d", base, photoID)
+	photo := do("GET", photoURL, "", nil)
+	var summary api.Photo
+	err = json.NewDecoder(photo.Body).Decode(&summary)
+	_ = photo.Body.Close()
+	if err != nil || summary.ID != photoID || len(summary.Files) != 1 {
+		t.Fatalf("photo: %+v %v", summary, err)
+	}
+	thumbnail := do("GET", photoURL+"/thumbnail", "", nil)
+	etag := thumbnail.Header.Get("ETag")
+	_, err = io.Copy(io.Discard, thumbnail.Body)
+	_ = thumbnail.Body.Close()
+	if err != nil || etag == "" || thumbnail.Header.Get("Content-Type") != "image/jpeg" || thumbnail.Header.Get("Cache-Control") != "private, no-cache" {
+		t.Fatalf("thumbnail headers: %v %v", thumbnail.Header, err)
+	}
+	conditional, err := http.NewRequestWithContext(ctx, "GET", photoURL+"/thumbnail", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conditional.Header.Set("If-None-Match", etag)
+	notModified, err := client.Do(conditional)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = notModified.Body.Close()
+	if notModified.StatusCode != http.StatusNotModified {
+		t.Fatalf("conditional preview: %s", notModified.Status)
+	}
+	reconnected := do("GET", base+"/api/v1/events", "", nil)
+	_ = reconnected.Body.Close()
+
 	shutdown()
 	if _, err := io.Copy(io.Discard, stream.Body); err != nil {
 		t.Fatalf("SSE did not terminate cleanly: %v", err)
@@ -190,5 +279,23 @@ func TestServerIngestUploadRestartShutdown(t *testing.T) {
 		if strings.Contains(all, frame) {
 			t.Errorf("server goroutine survived shutdown: %s", frame)
 		}
+	}
+}
+
+func TestDatabaseStartupErrorRedactsConnectionString(t *testing.T) {
+	const password = "test-secret-redaction"
+	const dsn = "postgres://test:" + password + "@127.0.0.1:1/test?sslmode=disable"
+	dbFile := filepath.Join(t.TempDir(), "db-url")
+	if err := os.WriteFile(dbFile, []byte(dsn), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config{DatabaseURLFile: dbFile, CacheDir: t.TempDir(), DataDir: t.TempDir(), EquipmentDir: t.TempDir(), Roots: []rootConfig{{Name: "test", Path: t.TempDir(), UploadTarget: true}}, Ingest: ingestConfig{SettleSeconds: 1, RescanMinutes: 1}}
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = runServer(t.Context(), cfg, ln)
+	if err == nil || strings.Contains(err.Error(), password) || strings.Contains(err.Error(), dsn) || !strings.Contains(err.Error(), "connection refused") {
+		t.Fatalf("expected a redacted connection cause; got %v", err)
 	}
 }
