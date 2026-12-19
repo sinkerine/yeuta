@@ -144,6 +144,8 @@ type EquipmentProfile struct {
 	Kind    string `json:"kind"`
 	Version int    `json:"version"`
 	Enabled bool   `json:"enabled"`
+	// ColorCalibrationAvailable is set only on validated camera profiles.
+	ColorCalibrationAvailable *bool `json:"color_calibration_available,omitempty"`
 }
 
 type EquipmentIssue struct {

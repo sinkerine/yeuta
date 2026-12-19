@@ -2,8 +2,10 @@
 package library
 
 import (
+	"cmp"
 	"context"
 	"maps"
+	"slices"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sinkerine/yeuta/api"
@@ -53,11 +55,13 @@ type State struct {
 	ActiveID          int64
 	Connection        client.ConnectionState
 	SearchError       string
+	QueryRevision     uint64
 	Searching, Loaded bool
 	// Invalidation changes for each connected refetch or burst. Details and grid
 	// caches can use the kinds or the full-refetch bit to refresh what is visible.
-	Invalidation uint64
-	Event        client.EventUpdate
+	Invalidation          uint64
+	ThumbnailInvalidation uint64
+	Event                 client.EventUpdate
 }
 
 type Model struct {
@@ -68,6 +72,7 @@ type Model struct {
 	searchCancel     context.CancelFunc
 	searchGeneration uint64
 	refetchPending   bool
+	cullingHold      *cullingHold
 }
 
 func NewModel(ctx context.Context, service API, dispatch func(func())) *Model {
@@ -82,10 +87,15 @@ func (m *Model) Snapshot() State          { return m.state.Peek() }
 func (m *Model) API() API                 { return m.api }
 func (m *Model) Context() context.Context { return m.ctx }
 
+// CanTargetSelection gates actions on a complete, successful query.
+func (s State) CanTargetSelection() bool { return s.Loaded && !s.Searching && s.SearchError == "" }
+
 func (m *Model) SetQuery(filter api.Filter, sort *api.Sort) {
 	m.cancelSearch()
+	m.cullingHold = nil
 	s := m.Snapshot()
 	s.Filter, s.Sort = filter, sort
+	s.QueryRevision++
 	s.Searching, s.Loaded, s.SearchError = false, false, ""
 	s.OrderedIDs, s.Total = nil, 0
 	m.state.Set(s)
@@ -95,6 +105,11 @@ func (m *Model) SetQuery(filter api.Filter, sort *api.Sort) {
 func (m *Model) SetSelection(ids map[int64]bool, active int64) {
 	s := m.Snapshot()
 	s.Selection, s.ActiveID = maps.Clone(ids), active
+	if hold := m.cullingHold; hold != nil && hold.active != active {
+		m.cullingHold = nil
+		s.OrderedIDs = hold.matches
+		keepVisibleSelection(&s)
+	}
 	m.state.Set(s)
 }
 
@@ -103,6 +118,9 @@ func (m *Model) SetSelection(ids map[int64]bool, active int64) {
 func (m *Model) HandleEvents(update client.EventUpdate) {
 	s := m.Snapshot()
 	s.Connection = update.State
+	if update.Refetch || update.ThumbnailMayHaveChanged {
+		s.ThumbnailInvalidation++
+	}
 	if update.Refetch || len(update.Kinds) > 0 {
 		s.Invalidation++
 		s.Event = update
@@ -179,6 +197,10 @@ func (m *Model) Refresh() {
 			s.Searching = false
 			if err == nil {
 				s.OrderedIDs, s.Total = ids, total
+				if hold := m.cullingHold; hold != nil {
+					hold.matches = ids
+					s.OrderedIDs = hold.visibleIDs()
+				}
 				s.Loaded = true
 				keepVisibleSelection(&s)
 			} else {
@@ -190,6 +212,95 @@ func (m *Model) Refresh() {
 			}
 		})
 	}()
+}
+
+type cullingHold struct {
+	active  int64
+	matches []int64
+	photos  map[int64]cullingHeldPhoto
+}
+
+type cullingHeldPhoto struct{ position, claims int }
+
+// HoldCullingPhotos reserves the targets' current positions across a refetch
+// triggered by the client's own event (E07). Call before starting a write.
+// Release failed targets on the UI thread using the returned function. Leave
+// successful targets held until the active photo changes or SetQuery reapplies
+// the filter. An old release cannot affect a new query or culling session.
+func (m *Model) HoldCullingPhotos(ids []int64) func(failedIDs []int64) {
+	s := m.Snapshot()
+	if !s.CanTargetSelection() || len(ids) == 0 {
+		return func([]int64) {}
+	}
+	if m.cullingHold == nil {
+		m.cullingHold = &cullingHold{active: s.ActiveID, matches: s.OrderedIDs, photos: make(map[int64]cullingHeldPhoto)}
+	}
+	hold := m.cullingHold
+	claimed := make(map[int64]bool, len(ids))
+	for _, id := range ids {
+		claimed[id] = false
+	}
+	for index, id := range s.OrderedIDs {
+		if _, requested := claimed[id]; !requested {
+			continue
+		}
+		photo, exists := hold.photos[id]
+		if !exists {
+			photo.position = index
+		}
+		photo.claims++
+		hold.photos[id], claimed[id] = photo, true
+	}
+	return func(failedIDs []int64) {
+		if m.cullingHold != hold {
+			return
+		}
+		for _, id := range failedIDs {
+			if !claimed[id] {
+				continue
+			}
+			delete(claimed, id)
+			photo := hold.photos[id]
+			photo.claims--
+			if photo.claims == 0 {
+				delete(hold.photos, id)
+			} else {
+				hold.photos[id] = photo
+			}
+		}
+		s := m.Snapshot()
+		s.OrderedIDs = hold.visibleIDs()
+		if len(hold.photos) == 0 {
+			m.cullingHold = nil
+		}
+		keepVisibleSelection(&s)
+		m.state.Set(s)
+	}
+}
+
+func (h *cullingHold) visibleIDs() []int64 {
+	missing := maps.Clone(h.photos)
+	for _, id := range h.matches {
+		delete(missing, id)
+	}
+	if len(missing) == 0 {
+		return h.matches
+	}
+	ids := slices.SortedFunc(maps.Keys(missing), func(a, b int64) int {
+		if delta := missing[a].position - missing[b].position; delta != 0 {
+			return delta
+		}
+		return cmp.Compare(a, b)
+	})
+	visible := make([]int64, 0, len(h.matches)+len(ids))
+	var next int
+	for _, id := range ids {
+		take := min(max(0, missing[id].position-len(visible)), len(h.matches)-next)
+		visible = append(visible, h.matches[next:next+take]...)
+		visible = append(visible, id)
+		next += take
+	}
+	return append(visible, h.matches[next:]...)
 }
 
 func keepVisibleSelection(s *State) {

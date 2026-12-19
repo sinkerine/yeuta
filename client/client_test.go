@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -73,13 +74,13 @@ func TestWriteRetriesSameChange(t *testing.T) {
 }
 
 func TestEventWatchHeartbeatReconnect(t *testing.T) {
-	connections := make(chan struct{}, 8)
+	var connections atomic.Int32
 	send := make(chan struct{})
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		connections.Add(1)
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = io.WriteString(w, ": connected\n\n")
 		w.(http.Flusher).Flush()
-		connections <- struct{}{}
 		select {
 		case <-r.Context().Done():
 			return
@@ -116,7 +117,7 @@ func TestEventWatchHeartbeatReconnect(t *testing.T) {
 	next(func(u EventUpdate) bool { return u.Remote })
 	next(func(u EventUpdate) bool { return u.State == Reconnecting })
 	next(func(u EventUpdate) bool { return u.State == Connected && u.Refetch })
-	if len(connections) < 2 {
+	if connections.Load() < 2 {
 		t.Fatal("no new HTTP connection")
 	}
 }
@@ -166,4 +167,43 @@ func TestMalformedEventReconnectsAndOwnEventsCoalesce(t *testing.T) {
 			t.Fatalf("attempts=%d own=%v remote=%v reconnect=%v", attempts.Load(), seenOwn, seenRemote, refetchAfterMalformed)
 		}
 	}
+}
+
+func TestThumbnailHintSurvivesCoalescingAndDrains(t *testing.T) {
+	for _, tc := range []struct {
+		name, changes string
+		want          bool
+	}{
+		{"metadata", `{"kind":"photo","fields":["rating","flag","color_label","tags","revision","lens_profile_id"]}`, false},
+		{"availability", `{"kind":"photo","fields":["availability"]}`, true},
+		{"unknown field", `{"kind":"photo","fields":["future_field"]}`, true},
+		{"no fields", `{"kind":"photo"}`, true},
+		{"non-photo", `{"kind":"edit","fields":["content_hash"]}`, false},
+		{"mixed burst", `{"kind":"photo","fields":["content_hash"]}` + "\n" + `{"kind":"photo","fields":["rating"]}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var stream strings.Builder
+			for _, change := range strings.Split(tc.changes, "\n") {
+				stream.WriteString("event: change\ndata: " + change + "\n\n")
+			}
+			c, err := New("http://127.0.0.1", "Test", "web", &http.Client{Transport: testEventTransport(stream.String())})
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := &EventWatch{ready: make(chan struct{}, 1)}
+			c.readEvents(t.Context(), time.Second, w, func() {})
+			if got := w.Take(); got.ThumbnailMayHaveChanged != tc.want || len(got.Kinds) != 1 {
+				t.Fatalf("unexpected coalesced update: %+v", got)
+			}
+			if next := w.Take(); next.ThumbnailMayHaveChanged || len(next.Kinds) != 0 {
+				t.Fatalf("Take did not drain thumbnail hint: %+v", next)
+			}
+		})
+	}
+}
+
+type testEventTransport string
+
+func (transport testEventTransport) RoundTrip(_ *http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(string(transport)))}, nil
 }

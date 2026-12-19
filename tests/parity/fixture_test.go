@@ -147,5 +147,9 @@ raw_extensions = ["arw"]
 make = "EXAMPLE"
 model = "X1"
 `, version)
+	if version == 2 {
+		must(t, os.WriteFile(filepath.Join(dir, "calibration.txt"), []byte("generated calibration asset"), 0600))
+		body += "[assets]\ncolor_profile = \"calibration.txt\"\n"
+	}
 	must(t, os.WriteFile(filepath.Join(sub, "example.toml"), []byte(body), 0600))
 }

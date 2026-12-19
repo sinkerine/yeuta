@@ -5,6 +5,7 @@ import (
 
 	"github.com/sinkerine/yeuta/client"
 	"github.com/sinkerine/yeuta/ui"
+	"github.com/sinkerine/yeuta/ui/library"
 )
 
 func main() {
@@ -13,7 +14,9 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err = ui.Run(c); err != nil {
+	drops := &library.FileDrops{}
+	defer installFileDrops(c, drops)()
+	if err = ui.Run(c, drops); err != nil {
 		log.Fatal(err)
 	}
 }

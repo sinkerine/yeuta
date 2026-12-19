@@ -234,6 +234,8 @@ func readProfile(root *storage.Root, kind, file string) (profile, error) {
 				return p, fmt.Errorf("invalid camera asset: %w", err)
 			}
 		}
+		calibrated := cfg.Assets.ColorProfile != ""
+		p.info.ColorCalibrationAvailable = &calibrated
 	} else {
 		var cfg lensConfig
 		if err := decoder.Decode(&cfg); err != nil {
@@ -315,7 +317,12 @@ func (p *Profiles) List() api.ListEquipmentResult {
 		Errors:   append(make([]api.EquipmentIssue, 0, len(p.issues)), p.issues...),
 	}
 	for _, value := range p.files {
-		result.Profiles = append(result.Profiles, value.info)
+		info := value.info
+		if info.ColorCalibrationAvailable != nil {
+			available := *info.ColorCalibrationAvailable
+			info.ColorCalibrationAvailable = &available
+		}
+		result.Profiles = append(result.Profiles, info)
 	}
 	slices.SortFunc(result.Profiles, func(a, b api.EquipmentProfile) int {
 		if a.Kind != b.Kind {

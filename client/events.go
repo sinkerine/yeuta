@@ -24,10 +24,11 @@ const (
 // EventUpdate describes invalidations, not a changelog. Refetch means the
 // client connected and must reload all visible data regardless of event kinds.
 type EventUpdate struct {
-	State       ConnectionState
-	Refetch     bool
-	Remote, Own bool
-	Kinds       map[api.ChangeKind]bool
+	State                   ConnectionState
+	Refetch                 bool
+	Remote, Own             bool
+	Kinds                   map[api.ChangeKind]bool
+	ThumbnailMayHaveChanged bool
 }
 
 type EventWatch struct {
@@ -138,6 +139,7 @@ func (c *Client) readEvents(ctx context.Context, idle time.Duration, w *EventWat
 						u.Kinds = make(map[api.ChangeKind]bool)
 					}
 					u.Kinds[event.Kind] = true
+					u.ThumbnailMayHaveChanged = u.ThumbnailMayHaveChanged || thumbnailMayHaveChanged(event)
 					if c.Owns(event) {
 						u.Own = true
 					} else {
@@ -175,4 +177,20 @@ func knownChange(kind api.ChangeKind) bool {
 	default:
 		return false
 	}
+}
+
+// Unknown photo fields remain conservative so a newer server can add preview
+// invalidations without requiring a simultaneous client upgrade.
+func thumbnailMayHaveChanged(event api.ChangeEvent) bool {
+	if event.Kind != api.ChangePhoto {
+		return false
+	}
+	for _, field := range event.Fields {
+		switch field {
+		case "rating", "flag", "color_label", "tags", "revision", "camera_profile_id", "lens_profile_id", "lens_profile_override", "develop_status":
+		default:
+			return true
+		}
+	}
+	return len(event.Fields) == 0
 }

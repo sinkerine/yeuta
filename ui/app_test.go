@@ -32,3 +32,31 @@ func TestLibrarySidebarMount(t *testing.T) {
 		t.Fatalf("sidebar heading not found in %v", tester.Texts())
 	}
 }
+
+func TestShellSidebarUsesMountedDetailsNavigation(t *testing.T) {
+	model := library.NewModel(t.Context(), nil, func(fn func()) { fn() })
+	tester := myui.NewTester(Shell(model), 1120, 720)
+	defer tester.Close()
+	if tester.Click("View equipment") != nil || !tester.HasExactText("Reload equipment") {
+		t.Fatalf("equipment navigation did not reach Details: %v", tester.Texts())
+	}
+	if tester.Click("Browse jobs") != nil || !tester.HasExactText("Refresh jobs") {
+		t.Fatalf("jobs navigation did not reach Details: %v", tester.Texts())
+	}
+}
+
+func TestShellExpandedFiltersLeaveRoomForGrid(t *testing.T) {
+	for _, width := range []float32{1120, 800} {
+		model := library.NewModel(t.Context(), nil, func(fn func()) { fn() })
+		tester := myui.NewTester(Shell(model), width, 720)
+		if err := tester.Click("Filters"); err != nil {
+			tester.Close()
+			t.Fatal(err)
+		}
+		grid, ok := tester.Find("Photo grid")
+		if !ok || grid.H <= (width-800)/5+290 || !tester.HasExactText("Sort direction: Ascending") {
+			t.Errorf("width %g: grid=%+v, text=%v", width, grid, tester.Texts())
+		}
+		tester.Close()
+	}
+}

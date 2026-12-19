@@ -269,3 +269,39 @@ func TestLibraryAPIExposesLaneCalls(t *testing.T) {
 		service.CancelJob, service.ListTags, service.UpdateTag, service.ListCollections,
 		service.ListOperations, service.UndoOperation, service.CreateUpload}
 }
+
+func TestCullingHoldSurvivesOwnPhotoRefetchUntilActivePhotoChanges(t *testing.T) {
+	h := newSearchHarness(t)
+	h.loaded()
+	h.model.HoldCullingPhotos([]int64{91, 27})
+	h.model.HandleEvents(client.EventUpdate{State: client.Connected, Own: true, Kinds: map[api.ChangeKind]bool{api.ChangePhoto: true}})
+	q := h.search()
+	h.part(q, 0, 2, 17, 63)
+	h.finish(q, nil)
+	h.expect(true, false, 2, []int64{91, 17, 63, 27}, map[int64]bool{91: true, 27: true}, 91)
+	h.model.SetSelection(map[int64]bool{63: true}, 63)
+	h.expect(true, false, 2, []int64{17, 63}, map[int64]bool{63: true}, 63)
+}
+
+func TestCullingHoldRollbackDropsOnlyFailedTargets(t *testing.T) {
+	h := newSearchHarness(t)
+	h.loaded()
+	h.model.HoldCullingPhotos([]int64{91})
+	rollback := h.model.HoldCullingPhotos([]int64{91, 27})
+	q := h.connect()
+	h.part(q, 0, 2, 17, 63)
+	h.finish(q, nil)
+	rollback([]int64{91, 27})
+	h.expect(true, false, 2, []int64{91, 17, 63}, map[int64]bool{91: true}, 91)
+}
+
+func TestThumbnailInvalidationSurvivesLaterMetadataUpdate(t *testing.T) {
+	h := newSearchHarness(t)
+	h.loaded()
+	before := h.model.Snapshot().ThumbnailInvalidation
+	h.model.HandleEvents(client.EventUpdate{State: client.Connected, ThumbnailMayHaveChanged: true, Kinds: map[api.ChangeKind]bool{api.ChangePhoto: true}})
+	h.model.HandleEvents(client.EventUpdate{State: client.Connected, Kinds: map[api.ChangeKind]bool{api.ChangePhoto: true}})
+	if got := h.model.Snapshot().ThumbnailInvalidation; got != before+1 {
+		t.Fatalf("thumbnail revision=%d, want %d", got, before+1)
+	}
+}

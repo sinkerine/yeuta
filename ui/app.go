@@ -11,12 +11,12 @@ import (
 	"github.com/sinkerine/yeuta/ui/library"
 )
 
-func Run(c *client.Client) error {
+func Run(c *client.Client, drops *library.FileDrops) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	mygo.App.WhenReady(func() {
 		model := library.NewModel(ctx, c, mygo.RunOnMain)
-		mygo.NewWindow(mygo.WindowOptions{Title: "Yeuta", Width: 1120, Height: 720, Content: ui.View(Shell(model))})
+		mygo.NewWindow(mygo.WindowOptions{Title: "Yeuta", Width: 1120, Height: 720, Content: ui.View(shellWithFileDrops(model, drops))})
 		go func() {
 			events := c.WatchEvents(ctx)
 			defer events.Close()
@@ -33,8 +33,32 @@ func Run(c *client.Client) error {
 	return mygo.App.Run()
 }
 
-func Shell(model *library.Model) func() {
+func Shell(model *library.Model) func() { return shellWithFileDrops(model, &library.FileDrops{}) }
+
+func shellWithFileDrops(model *library.Model, drops *library.FileDrops) func() {
 	return func() {
+		navigation := library.NewDetailsNavigation()
+		gridOptions := library.Culling(model)
+		gridOptions.FileDrops = drops
+		size := ui.Current().Size()
+		sidebarWidth := func() float32 {
+			if size.Get().Width < 940 {
+				return 152
+			}
+			return 184
+		}
+		detailsWidth := func() float32 {
+			if size.Get().Width < 940 {
+				return 194
+			}
+			return 234
+		}
+		sidebarPadding := func() float32 {
+			if size.Get().Width < 940 {
+				return 9
+			}
+			return 18
+		}
 		surface := style.Background(style.Palette.Surface)
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Palette.Background)).Children(func() {
 			ui.Row().Style(surface, style.Padding(14, 20), style.Align(style.Center), style.Gap(20)).Children(func() {
@@ -57,14 +81,18 @@ func Shell(model *library.Model) func() {
 				return ""
 			}).Style(style.Padding(8, 20)).Hidden(func() bool { return model.State().Connection != client.Reconnecting })
 			ui.Row().Style(style.Grow(1), style.Gap(1)).Children(func() {
-				ui.Column().Style(surface, style.Width(184), style.Height(style.Fill), style.Padding(18)).Children(func() {
-					library.Sidebar(model)
+				ui.Column().Style(surface, style.Width(sidebarWidth), style.Height(style.Fill), style.Padding(sidebarPadding)).Children(func() {
+					library.SidebarWithNavigation(model, navigation, drops)
 				})
-				ui.Column().Style(style.Grow(1), style.Height(style.Fill)).Children(func() {
-					ui.Row().Style(surface, style.Padding(12, 20)).Children(func() { library.FilterBar(model) })
-					ui.Column().Style(style.Grow(1), style.Padding(20), style.Gap(8)).Children(func() { library.Grid(model) })
+				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill)).Children(func() {
+					ui.Row().Style(surface, style.Padding(8, 12)).Children(func() { library.FilterBar(model) })
+					ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Padding(10, 12), style.Gap(5)).Children(func() {
+						library.Batch(model)
+						library.Upload(model, drops)
+						library.GridWithOptions(model, gridOptions)
+					})
 				})
-				ui.Column().Style(surface, style.Width(234), style.Height(style.Fill), style.Padding(18), style.Gap(8)).Children(func() { library.Details(model) })
+				ui.Column().Style(surface, style.Width(detailsWidth), style.Height(style.Fill), style.Padding(18), style.Gap(8)).Children(func() { library.DetailsWithNavigation(model, navigation) })
 			})
 		})
 	}

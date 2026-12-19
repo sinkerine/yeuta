@@ -260,7 +260,8 @@ make = "SONY"
 model = "TEST"
 `
 			mustHTTP(t, os.WriteFile(camera, []byte(profile), 0600))
-			want.Profiles = []api.EquipmentProfile{{ID: "test-camera", Kind: "camera", Version: 1, Enabled: true}}
+			calibrated := false
+			want.Profiles = []api.EquipmentProfile{{ID: "test-camera", Kind: "camera", Version: 1, Enabled: true, ColorCalibrationAvailable: &calibrated}}
 			check(true)
 			check(false)
 			mustHTTP(t, os.WriteFile(camera, []byte(strings.Replace(profile, `model = "TEST"`, `model = "TEST2"`, 1)), 0600))
