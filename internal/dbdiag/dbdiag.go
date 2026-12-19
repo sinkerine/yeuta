@@ -3,8 +3,10 @@ package dbdiag
 
 import (
 	"errors"
+	"fmt"
 	"net/url"
 	"strings"
+	"syscall"
 
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -61,4 +63,28 @@ func Cause(err error, connectionStrings ...string) string {
 		}
 	}
 	return cause
+}
+
+// SafeCause diagnoses request failures without formatting error strings that
+// may contain SQL parameters, paths, or connection credentials.
+func SafeCause(err error) string {
+	var server *pgconn.PgError
+	var parse *pgconn.ParseConfigError
+	var connect *pgconn.ConnectError
+	var errno syscall.Errno
+	switch {
+	case errors.As(err, &server):
+		if len(server.Code) == 5 && strings.Trim(server.Code, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") == "" {
+			return "PostgreSQL SQLSTATE " + server.Code
+		}
+		return "PostgreSQL server error"
+	case errors.As(err, &parse):
+		return Cause(parse)
+	case errors.As(err, &connect):
+		return "PostgreSQL connection failed"
+	case errors.As(err, &errno):
+		return errno.Error()
+	default:
+		return fmt.Sprintf("unexpected cause (%T)", err)
+	}
 }

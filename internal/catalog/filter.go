@@ -282,7 +282,7 @@ func escapeLike(value string) string { return likeEscapes.Replace(value) }
 func (q *photoFilter) compileText(text api.TextFilter) error {
 	fields := text.In
 	if len(fields) == 0 {
-		fields = []api.TextField{api.TextFileName, api.TextFolder, api.TextTag, api.TextCamera, api.TextLens}
+		fields = api.AllTextFields()
 	}
 	templates := make([]string, 0, len(fields))
 	for _, field := range fields {

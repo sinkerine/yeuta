@@ -19,7 +19,7 @@ type setLensProfileArgs struct {
 }
 
 func registerPhotos(s *mcp.Server, l *app.Library) {
-	addRead(s, "search_photos", "Find active photos by filter and sort; page through the ordered IDs with offset and limit.", l.SearchPhotos)
+	addRead(s, "search_photos", "Find active photos by filter and sort; page through the ordered IDs with offset and limit: add the number of returned photo_ids to offset until total is reached. Custom sort requires a manual collection source.", l.SearchPhotos)
 	addRead(s, "get_filter_values", "List matching facet values and counts, excluding that facet's own constraint.", l.GetFilterValues)
 	addRead(s, "get_photo", "Read a photo's metadata, revisions and known file locations.", l.GetPhoto)
 	addTool(s, "get_thumbnail", "Read the embedded JPEG thumbnail for a photo without modifying its original.", readOnly, func(ctx context.Context, req api.GetThumbnailRequest) (any, error) {
@@ -29,14 +29,14 @@ func registerPhotos(s *mcp.Server, l *app.Library) {
 		}
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.ImageContent{Data: image.Data, MIMEType: image.ContentType}}}, nil
 	})
-	addTool(s, "update_photos", "Set rating, flag, color label or add/remove tags for a target. Use dry_run to preview the target. Undo using undo_operation with the returned operation_id; poll get_job if queued.", destructiveWrite, func(ctx context.Context, req updatePhotosArgs) (any, error) {
+	addTool(s, "update_photos", "Set rating, flag, color label or add/remove tags for a target. Use dry_run to preview the target. Undo using undo_operation with the returned operation_id; poll get_job with job_id if queued. For another preview page add the length of photo_ids to offset until count is reached.", destructiveWrite, func(ctx context.Context, req updatePhotosArgs) (any, error) {
 		if req.Offset < 0 {
 			return nil, invalid("offset must be nonnegative")
 		}
 		result, err := l.UpdatePhotos(ctx, req.UpdatePhotosRequest, source, req.Offset)
 		return result.WireResult(), err
 	})
-	addTool(s, "set_lens_profile", "Override the lens profile for a target; null clears the override. Use dry_run to preview the target. Undo using undo_operation with the returned operation_id; poll get_job if queued.", destructiveWrite, func(ctx context.Context, req setLensProfileArgs) (any, error) {
+	addTool(s, "set_lens_profile", "Override the lens profile for a target; null clears the override. Use dry_run to preview the target. Undo using undo_operation with the returned operation_id; poll get_job with job_id if queued. For another preview page add the length of photo_ids to offset until count is reached.", destructiveWrite, func(ctx context.Context, req setLensProfileArgs) (any, error) {
 		if req.Offset < 0 {
 			return nil, invalid("offset must be nonnegative")
 		}

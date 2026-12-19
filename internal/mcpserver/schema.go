@@ -16,7 +16,7 @@ func inputSchema[T any]() *jsonschema.Schema {
 		reflect.TypeFor[api.ColorLabel](): enum(api.ColorNone, api.ColorRed, api.ColorYellow, api.ColorGreen, api.ColorBlue, api.ColorPurple),
 		reflect.TypeFor[api.JobState]():   enum(api.JobQueued, api.JobRunning, api.JobSucceeded, api.JobFailed, api.JobCancelled),
 		reflect.TypeFor[api.SortField]():  enum(api.SortCaptured, api.SortImported, api.SortEdited, api.SortRating, api.SortFileName, api.SortCustom),
-		reflect.TypeFor[api.TextField]():  enum(api.TextFileName, api.TextFolder, api.TextTag, api.TextCamera, api.TextLens),
+		reflect.TypeFor[api.TextField]():  enum(api.AllTextFields()...),
 		reflect.TypeFor[api.RatingOp]():   enum(api.RatingGTE, api.RatingEQ, api.RatingLTE),
 	}})
 	if err != nil {
@@ -30,6 +30,8 @@ func inputSchema[T any]() *jsonschema.Schema {
 	case reflect.TypeFor[api.SearchPhotosRequest]():
 		bounded(props["limit"], 1, api.MaxSearchPageSize, api.DefaultSearchPageSize, "Photos per page.")
 		defaultValue(props["sort"], api.DefaultSort())
+		allowOmission(props["sort"], "desc")
+		props["sort"].Description = "Custom sort requires filter.source.collection_id to name a manual collection."
 	case reflect.TypeFor[api.GetFilterValuesRequest]():
 		props["field"].Enum = enum(api.FacetRating, api.FacetFlag, api.FacetColorLabel, api.FacetEdited, api.FacetCaptured, api.FacetCamera, api.FacetLens, api.FacetISO, api.FacetAperture, api.FacetShutterSeconds, api.FacetFocalMM, api.FacetOrientation, api.FacetTag, api.FacetLocation).Enum
 	case reflect.TypeFor[updatePhotosArgs]():
@@ -40,12 +42,12 @@ func inputSchema[T any]() *jsonschema.Schema {
 		props["profile_id"].Types = []string{"string", "null"}
 		props["profile_id"].Description = "Equipment lens profile ID; null clears the override."
 	case reflect.TypeFor[api.UpdateTagRequest]():
-		props["action"].Enum = enum(api.TagActionRename, api.TagActionMerge, api.TagActionDelete).Enum
+		setActionVariants(schema, api.TagActionVariants())
 	case reflect.TypeFor[updateCollectionArgs]():
-		props["action"].Enum = enum(api.CollectionActionCreate, api.CollectionActionRename, api.CollectionActionDelete, api.CollectionActionAdd, api.CollectionActionRemove).Enum
+		setActionVariants(schema, api.CollectionActionVariants())
 		props["kind"].Enum = enum(api.CollectionKindManual, api.CollectionKindSmart).Enum
 	case reflect.TypeFor[api.UpdateLibraryFolderRequest]():
-		props["action"].Enum = enum(api.FolderActionWatch, api.FolderActionUnwatch, api.FolderActionRescan).Enum
+		props["action"].Enum = enum(api.FolderActions()...).Enum
 	case reflect.TypeFor[listOperationsArgs]():
 		bounded(props["limit"], 1, api.MaxOperationPageSize, api.DefaultOperationPageSize, "Operations per page.")
 		props["before_id"].Minimum = new(float64(0))
@@ -82,6 +84,10 @@ func annotateSchema(schema *jsonschema.Schema) {
 	for key, field := range schema.Properties {
 		annotateSchema(field)
 		switch key {
+		case "text":
+			allowOmission(field, "in")
+			field.Properties["in"].Description = "Omit or use an empty list to search all text fields."
+			defaultValue(field.Properties["in"], api.AllTextFields())
 		case "change_id":
 			field.Format = "uuid"
 		case "client_name":
@@ -149,4 +155,31 @@ func requireExactlyOne(schema *jsonschema.Schema, keys ...string) {
 			schema.OneOf = append(schema.OneOf, &jsonschema.Schema{Required: []string{key}})
 		}
 	}
+}
+
+func setActionVariants(schema *jsonschema.Schema, variants []api.ActionVariant) {
+	var actions []string
+	for _, variant := range variants {
+		if !slices.Contains(actions, variant.Action) {
+			actions = append(actions, variant.Action)
+		}
+		branch := &jsonschema.Schema{Required: append([]string{"action"}, variant.Required...), Properties: map[string]*jsonschema.Schema{"action": enum(variant.Action)}}
+		for _, field := range variant.Required {
+			branch.Properties[field] = &jsonschema.Schema{Not: &jsonschema.Schema{Type: "null"}}
+		}
+		if variant.Kind != "" {
+			branch.Properties["kind"] = enum(variant.Kind)
+		}
+		for _, field := range variant.Forbidden(variants) {
+			branch.Properties[field] = &jsonschema.Schema{Not: &jsonschema.Schema{}}
+		}
+		schema.OneOf = append(schema.OneOf, branch)
+	}
+	schema.Properties["action"].Enum = enum(actions...).Enum
+}
+
+// Some defaulted fields are emitted in API JSON for stable saved filters and
+// replay fingerprints, but agents do not have to supply them in requests.
+func allowOmission(schema *jsonschema.Schema, name string) {
+	schema.Required = slices.DeleteFunc(schema.Required, func(field string) bool { return field == name })
 }

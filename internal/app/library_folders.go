@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -86,7 +87,7 @@ func (l *Library) UpdateLibraryFolder(ctx context.Context, req api.UpdateLibrary
 		if err != nil {
 			return result, err
 		}
-		if req.Action != api.FolderActionWatch && req.Action != api.FolderActionUnwatch && req.Action != api.FolderActionRescan {
+		if !slices.Contains(api.FolderActions(), req.Action) {
 			return result, invalid("action must be watch, unwatch or rescan")
 		}
 		dir, ok := l.roots[f.Root]

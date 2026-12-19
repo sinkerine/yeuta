@@ -145,7 +145,7 @@ func TestPublishedToolSchemas(t *testing.T) {
 	assert("undo_operation", "redo", "default", false)
 	assert("update_collection", "base_revision", "minimum", 0)
 	assert("set_lens_profile", "profile_id", "type", []string{"string", "null"})
-	assert("search_photos", "sort", "default", map[string]any{"by": string(api.DefaultSort().By), "desc": api.DefaultSort().Desc})
+	assert("search_photos", "sort", "default", api.DefaultSort())
 	assert("search_photos", "sort.by", "enum", []api.SortField{api.SortCaptured, api.SortImported, api.SortEdited, api.SortRating, api.SortFileName, api.SortCustom})
 	assert("list_jobs", "state", "enum", []api.JobState{api.JobQueued, api.JobRunning, api.JobSucceeded, api.JobFailed, api.JobCancelled})
 	assert("update_tag", "action", "enum", []string{api.TagActionRename, api.TagActionMerge, api.TagActionDelete})

@@ -13,7 +13,7 @@ import (
 
 func registerUpload(s *mcp.Server, uploads *app.Uploads, allowedOrigins []string) {
 	origins := slices.Clone(allowedOrigins)
-	addTool(s, "create_upload", "Reserve a URL to PUT one original into the upload root. This does not upload bytes until the PUT. No dry run or undo operation; abandon the ticket if not needed.", write, func(ctx context.Context, req api.CreateUploadRequest) (any, error) {
+	addTool(s, "create_upload", "Reserve an absolute upload_url; PUT one original as the raw request body to that URL. This does not upload bytes until the PUT. No dry run or undo operation; abandon the ticket if not needed.", write, func(ctx context.Context, req api.CreateUploadRequest) (any, error) {
 		request, ok := ctx.Value(requestKey{}).(*http.Request)
 		if !ok {
 			return nil, api.Error{Code: api.Unavailable, Message: "upload endpoint is unavailable"}

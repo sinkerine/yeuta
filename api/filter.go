@@ -142,3 +142,7 @@ const (
 	OrientationPortrait  = "portrait"
 	OrientationSquare    = "square"
 )
+
+func AllTextFields() []TextField {
+	return []TextField{TextFileName, TextFolder, TextTag, TextCamera, TextLens}
+}

@@ -51,16 +51,27 @@ func (l *Library) UpdateCollection(ctx context.Context, req api.UpdateCollection
 	if err := req.ValidateClientID(); err != nil {
 		return out, err
 	}
+	fields := map[string]bool{
+		"collection_id": req.CollectionID != nil,
+		"base_revision": req.BaseRevision != nil,
+		"name":          req.Name != "",
+		"kind":          req.Kind != "",
+		"filter":        req.Filter != nil,
+		"target":        req.Target != nil,
+		"photo_ids":     req.PhotoIDs != nil,
+		"dry_run":       req.DryRun,
+		"offset":        offset != 0,
+	}
+	if err := api.ValidateActionFields(api.CollectionActionVariants(), req.Action, req.Kind, func(key string) bool { return fields[key] }); err != nil {
+		return out, err
+	}
 	name := strings.TrimSpace(req.Name)
 	if (req.Action == api.CollectionActionCreate || req.Action == api.CollectionActionRename) && (name == "" || strings.ContainsRune(name, 0)) {
 		return out, invalid("name must not be empty or contain NUL")
 	}
 	if req.Action == api.CollectionActionCreate {
-		if req.CollectionID != nil || req.BaseRevision != nil || req.Target != nil || req.PhotoIDs != nil || req.DryRun || req.OperationID != nil {
+		if req.OperationID != nil {
 			return out, invalid("unexpected collection create fields")
-		}
-		if req.Kind != api.CollectionKindManual && req.Kind != api.CollectionKindSmart || (req.Kind == api.CollectionKindSmart) != (req.Filter != nil) {
-			return out, invalid("kind must be manual without a filter or smart with a filter")
 		}
 		result, err := applyChange(ctx, l.pool, req.WriteRequest, func(tx pgx.Tx) (api.UpdateCollectionResult, error) {
 			if req.Filter != nil {
@@ -79,15 +90,9 @@ func (l *Library) UpdateCollection(ctx context.Context, req api.UpdateCollection
 	if req.CollectionID == nil || *req.CollectionID <= 0 || req.BaseRevision == nil || *req.BaseRevision < 0 {
 		return out, invalid("collection_id and nonnegative base_revision are required")
 	}
-	if req.Filter != nil || req.Kind != "" || req.Action != api.CollectionActionRename && req.Name != "" {
-		return out, invalid("unexpected collection update fields")
-	}
 	id := *req.CollectionID
 	switch req.Action {
 	case api.CollectionActionAdd, api.CollectionActionRemove:
-		if req.Action == api.CollectionActionAdd && (req.Target == nil || req.PhotoIDs != nil) || req.Action == api.CollectionActionRemove && (req.Target != nil || len(req.PhotoIDs) == 0) {
-			return out, invalid("add requires target; remove requires photo_ids")
-		}
 		target := api.Target{PhotoIDs: req.PhotoIDs}
 		if req.Target != nil {
 			target = *req.Target
@@ -98,7 +103,7 @@ func (l *Library) UpdateCollection(ctx context.Context, req api.UpdateCollection
 		}
 		return out, err
 	case api.CollectionActionDelete, api.CollectionActionRename:
-		if req.Target != nil || req.PhotoIDs != nil || req.OperationID != nil {
+		if req.OperationID != nil {
 			return out, invalid("unexpected collection update fields")
 		}
 	default:

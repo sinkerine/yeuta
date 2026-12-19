@@ -31,21 +31,19 @@ func (l *Library) UpdateTag(ctx context.Context, req api.UpdateTagRequest, sourc
 	if req.TagID <= 0 || req.OperationID != nil {
 		return api.UpdateTagResult{}, invalid("tag_id must be positive and operation_id is not supported")
 	}
-	switch req.Action {
-	case api.TagActionRename:
-		if name == "" || strings.ContainsRune(name, 0) || req.DestinationID != nil {
-			return api.UpdateTagResult{}, invalid("rename requires a nonempty name")
-		}
-	case api.TagActionMerge:
-		if req.DestinationID == nil || *req.DestinationID <= 0 || *req.DestinationID == req.TagID || req.Name != "" {
-			return api.UpdateTagResult{}, invalid("merge requires a different positive destination_id")
-		}
-	case api.TagActionDelete:
-		if req.Name != "" || req.DestinationID != nil {
-			return api.UpdateTagResult{}, invalid("delete takes only tag_id")
-		}
-	default:
-		return api.UpdateTagResult{}, invalid("invalid tag action")
+	fields := map[string]bool{
+		"name":           req.Name != "",
+		"destination_id": req.DestinationID != nil,
+		"dry_run":        req.DryRun,
+	}
+	if err := api.ValidateActionFields(api.TagActionVariants(), req.Action, "", func(key string) bool { return fields[key] }); err != nil {
+		return api.UpdateTagResult{}, err
+	}
+	if req.Action == api.TagActionRename && (name == "" || strings.ContainsRune(name, 0)) {
+		return api.UpdateTagResult{}, invalid("rename requires a nonempty name")
+	}
+	if req.DestinationID != nil && (*req.DestinationID <= 0 || *req.DestinationID == req.TagID) {
+		return api.UpdateTagResult{}, invalid("merge requires a different positive destination_id")
 	}
 	run := func(tx pgx.Tx) (result api.UpdateTagResult, err error) {
 		// Order the entity locks and serialize spelling changes. Photo batches only

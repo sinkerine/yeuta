@@ -52,6 +52,14 @@ func newFixture(t *testing.T) fixture {
 	must(t, files.SyncRoots(ctx, []catalog.RootConfig{{Name: "photos", Path: dir, UploadTarget: true}}))
 	profilesDir := t.TempDir()
 	writeCameraProfile(t, profilesDir, 1)
+	lensDir := filepath.Join(profilesDir, "lenses")
+	must(t, os.Mkdir(lensDir, 0700))
+	must(t, os.WriteFile(filepath.Join(lensDir, "new-lens.toml"), []byte(`id = "new-lens"
+version = 1
+enabled = true
+[match]
+lens_name = "Prime"
+`), 0600))
 	profiles, err := equipment.Reload(profilesDir, nil)
 	must(t, err)
 	active := equipment.NewActiveProfiles(profiles)

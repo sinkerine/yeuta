@@ -51,3 +51,23 @@ func TestErrorCodes(t *testing.T) {
 		t.Fatalf("error envelope = %s, %v", body, err)
 	}
 }
+
+func TestFilterDefaultsPreserveEncoding(t *testing.T) {
+	// Saved smart filters also participate in change_id request identity. Making
+	// the MCP arguments optional must not rewrite the API's canonical encoding.
+	filter := Filter{Version: FilterVersion, Text: &TextFilter{Query: "harbor"}}
+	encoded, err := json.Marshal(filter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(encoded); got != `{"version":1,"text":{"query":"harbor","in":null}}` {
+		t.Fatal(got)
+	}
+	sort, err := json.Marshal(DefaultSort())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(sort); got != `{"by":"captured","desc":false}` {
+		t.Fatal(got)
+	}
+}
