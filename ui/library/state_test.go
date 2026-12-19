@@ -153,6 +153,32 @@ func TestRefreshFailureKeepsCompleteLoadedList(t *testing.T) {
 	}
 }
 
+// Mutations: block actions on a loaded refresh or its failure; allow a streamed new query.
+func TestCanTargetSelectionUsesCompleteQueryAcrossRefetch(t *testing.T) {
+	h := newSearchHarness(t)
+	h.loaded()
+	h.model.HandleEvents(client.EventUpdate{State: client.Connected, Own: true, Kinds: map[api.ChangeKind]bool{api.ChangePhoto: true}})
+	q := h.search()
+	h.part(q, 0, 1, 17)
+	if s := h.model.Snapshot(); !s.CanTargetSelection() || !s.Searching || s.ActiveID != 91 || !s.Selection[27] {
+		t.Errorf("loaded refetch target = %+v", s)
+	}
+	h.finish(q, errors.New("late stream failure"))
+	if s := h.model.Snapshot(); !s.CanTargetSelection() || s.SearchError != "late stream failure" || s.ActiveID != 91 || !s.Selection[27] {
+		t.Errorf("failed refetch target = %+v", s)
+	}
+	h.model.SetQuery(api.Filter{Version: api.FilterVersion, Flag: []api.Flag{api.FlagPick}}, nil)
+	q = h.search()
+	h.part(q, 0, 2, 91)
+	if s := h.model.Snapshot(); s.CanTargetSelection() || !s.Searching || !slices.Equal(s.OrderedIDs, []int64{91}) {
+		t.Errorf("partial new query = %+v", s)
+	}
+	h.finish(q, errors.New("new query failed"))
+	if s := h.model.Snapshot(); s.CanTargetSelection() || s.SearchError != "new query failed" {
+		t.Errorf("failed new query = %+v", s)
+	}
+}
+
 func TestRefreshDisconnectKeepsCompleteListUntilReconnectResult(t *testing.T) {
 	h := newSearchHarness(t)
 	h.loaded()

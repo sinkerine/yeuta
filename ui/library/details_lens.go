@@ -27,6 +27,9 @@ func detailsLensControls(model *Model, nav *DetailsNavigation, photo *ui.Signal[
 		if !state.CanTargetSelection() {
 			return
 		}
+		if !request.DryRun {
+			model.editGeneration++
+		}
 		busy.Set(true)
 		problem.Set("")
 		outcome.Set(detailsLensOutcome{})

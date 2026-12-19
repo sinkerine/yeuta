@@ -14,6 +14,11 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	if id, identityErr := persistentClientID(c.ID()); identityErr != nil {
+		log.Printf("Cannot persist undo history ownership: %v", identityErr)
+	} else if c, err = client.NewWithIdentity(origin, "Yeuta "+source, source, id, nil); err != nil {
+		log.Fatal(err)
+	}
 	drops := &library.FileDrops{}
 	defer installFileDrops(c, drops)()
 	if err = ui.Run(c, drops); err != nil {

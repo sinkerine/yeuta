@@ -42,7 +42,8 @@ func (l *Library) GetPhotoSummaries(ctx context.Context, req api.GetPhotoSummari
 			return api.GetPhotoSummariesResult{}, invalid("photo_ids must be positive")
 		}
 	}
-	rows, err := l.pool.Query(ctx, `SELECT p.id,p.revision,p.rating,p.flag,p.color_label
+	rows, err := l.pool.Query(ctx, `SELECT p.id,p.revision,p.rating,p.flag,p.color_label,
+ coalesce((SELECT file_name FROM photo_files WHERE photo_id=p.id ORDER BY id LIMIT 1),'')
  FROM unnest($1::bigint[]) WITH ORDINALITY AS requested(id,ord)
  JOIN photos p ON p.id=requested.id WHERE p.state='active' ORDER BY requested.ord`, req.PhotoIDs)
 	if err != nil {
@@ -50,7 +51,7 @@ func (l *Library) GetPhotoSummaries(ctx context.Context, req api.GetPhotoSummari
 	}
 	photos, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (api.PhotoSummary, error) {
 		var p api.PhotoSummary
-		err := row.Scan(&p.PhotoID, &p.Revision, &p.Rating, &p.Flag, &p.ColorLabel)
+		err := row.Scan(&p.PhotoID, &p.Revision, &p.Rating, &p.Flag, &p.ColorLabel, &p.FileName)
 		return p, err
 	})
 	return api.GetPhotoSummariesResult{Photos: photos}, err

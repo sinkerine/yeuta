@@ -51,7 +51,7 @@ func TestTypedClientAgainstLibraryHandlers(t *testing.T) {
 	}
 	photos, err := c.GetPhotoSummaries(t.Context(), api.GetPhotoSummariesRequest{PhotoIDs: []int64{3, 999, 2}})
 	must(t, err)
-	want := []api.PhotoSummary{{PhotoID: 3, Rating: 1, Flag: api.FlagNone, ColorLabel: api.ColorNone}, {PhotoID: 2, Revision: 1, Rating: 5, Flag: api.FlagReject, ColorLabel: api.ColorPurple}}
+	want := []api.PhotoSummary{{PhotoID: 3, FileName: "third.arw", Rating: 1, Flag: api.FlagNone, ColorLabel: api.ColorNone}, {PhotoID: 2, FileName: "second.arw", Revision: 1, Rating: 5, Flag: api.FlagReject, ColorLabel: api.ColorPurple}}
 	if !slices.Equal(photos.Photos, want) {
 		t.Fatalf("summaries %+v, want %+v", photos.Photos, want)
 	}

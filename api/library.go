@@ -63,6 +63,7 @@ type Operation struct {
 	ClientName string    `json:"client_name"`
 	State      string    `json:"state"`
 	CreatedAt  time.Time `json:"created_at"`
+	Count      int       `json:"count"`
 }
 
 type ListOperationsResult struct {

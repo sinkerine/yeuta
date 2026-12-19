@@ -369,11 +369,18 @@ func TestDetailsActivePhotoDropsLateReply(t *testing.T) {
 }
 
 func TestDetailsLensRejectsUnusableQuery(t *testing.T) {
-	for _, state := range []State{{}, {Loaded: true, Searching: true}, {Loaded: true, SearchError: "read failed"}} {
+	for _, state := range []State{{}, {Searching: true}, {SearchError: "read failed"}} {
 		state.ActiveID = 83
 		state.Selection = map[int64]bool{17: true, 91: true}
 		if len(detailsLensTarget(state, false)) != 0 || len(detailsLensTarget(state, true)) != 0 {
 			t.Fatalf("unusable query yielded lens targets: %+v", state)
+		}
+	}
+	for _, state := range []State{{Loaded: true, Searching: true}, {Loaded: true, SearchError: "read failed"}} {
+		state.ActiveID = 83
+		state.Selection = map[int64]bool{17: true, 91: true}
+		if single, selection := detailsLensTarget(state, false), detailsLensTarget(state, true); !slices.Equal(single, []int64{83}) || !slices.Equal(selection, []int64{17, 91}) {
+			t.Fatalf("loaded query yielded single=%v selection=%v: %+v", single, selection, state)
 		}
 	}
 }

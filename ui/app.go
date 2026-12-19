@@ -49,7 +49,7 @@ func shellWithFileDrops(model *library.Model, drops *library.FileDrops) func() {
 		}
 		detailsWidth := func() float32 {
 			if size.Get().Width < 940 {
-				return 194
+				return 158
 			}
 			return 234
 		}
@@ -60,7 +60,9 @@ func shellWithFileDrops(model *library.Model, drops *library.FileDrops) func() {
 			return 18
 		}
 		surface := style.Background(style.Palette.Surface)
-		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Palette.Background)).Children(func() {
+		shell := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Palette.Background))
+		drops.Register(shell, library.UploadTarget{Refusal: "Drop files on the photo grid or a manual collection to upload them."})
+		shell.Children(func() {
 			ui.Row().Style(surface, style.Padding(14, 20), style.Align(style.Center), style.Gap(20)).Children(func() {
 				ui.Text("Yeuta").Style(style.FontSize(21), style.FontWeight(style.Bold), style.Grow(1))
 				ui.Text(func() string {
@@ -92,7 +94,7 @@ func shellWithFileDrops(model *library.Model, drops *library.FileDrops) func() {
 						library.GridWithOptions(model, gridOptions)
 					})
 				})
-				ui.Column().Style(surface, style.Width(detailsWidth), style.Height(style.Fill), style.Padding(18), style.Gap(8)).Children(func() { library.DetailsWithNavigation(model, navigation) })
+				ui.Column().Style(surface, style.Width(detailsWidth), style.Height(style.Fill), style.Padding(sidebarPadding), style.Gap(8)).Children(func() { library.DetailsWithNavigation(model, navigation) })
 			})
 		})
 	}

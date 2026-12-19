@@ -110,7 +110,7 @@ func TestOrganizeSuccessBodiesAndConflicts(t *testing.T) {
 	assert("POST", "/collections/update", `{`+write+`,"action":"delete","collection_id":1,"base_revision":0}`, 409, api.ErrorResponse{Error: api.Error{Code: api.Conflict, Message: "collection changed elsewhere", Details: map[string]any{"current": c}}})
 	var last time.Time
 	mustHTTP(t, f.pool.QueryRow(t.Context(), `SELECT created_at FROM operations WHERE id=3`).Scan(&last))
-	assert("GET", "/operations?limit=1", "", 200, api.ListOperationsResult{Operations: []api.Operation{{ID: 3, Type: "update_collection", Source: "web", ClientID: "ui", ClientName: "Viewer", State: "applied", CreatedAt: last}}})
+	assert("GET", "/operations?limit=1", "", 200, api.ListOperationsResult{Operations: []api.Operation{{ID: 3, Type: "update_collection", Source: "web", ClientID: "ui", ClientName: "Viewer", State: "applied", CreatedAt: last, Count: 1}}})
 	assert("POST", "/operations/3/undo", `{`+write+`}`, 200, applied(3, 1))
 	assert("POST", "/operations/3/undo", `{`+write+`,"redo":true}`, 200, applied(3, 1))
 	assert("POST", "/operations/1/undo", `{`+write+`}`, 200, applied(1, 1))

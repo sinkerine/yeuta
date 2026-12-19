@@ -23,11 +23,16 @@ type gridThumbnail struct {
 	failed bool
 }
 
+type gridSummary struct {
+	photo             api.PhotoSummary
+	cullingGeneration uint64
+}
+
 type gridCell struct {
 	id              int64
 	index           func() int
 	bounds          func() ui.Rect
-	summary         *ui.Signal[api.PhotoSummary]
+	summary         *ui.Signal[gridSummary]
 	thumb           *ui.Signal[gridThumbnail]
 	summaryReady    bool
 	summaryFailures int
@@ -79,7 +84,7 @@ func (r *gridReads) mount(id int64, index func() int, bounds func() ui.Rect) *gr
 		thumb = cached.Value.(gridCachedThumbnail).value
 		r.evict(cached)
 	}
-	c := &gridCell{id: id, index: index, bounds: bounds, summary: ui.NewSignal(api.PhotoSummary{}), thumb: ui.NewSignal(thumb)}
+	c := &gridCell{id: id, index: index, bounds: bounds, summary: ui.NewSignal(gridSummary{}), thumb: ui.NewSignal(thumb)}
 	r.cells[id] = c
 	r.schedule()
 	ui.OnCleanup(func() {
@@ -173,6 +178,10 @@ func (r *gridReads) invalidate(generation, thumbnailGeneration uint64) {
 		r.thumbnailInvalidation = thumbnailGeneration
 		r.refreshThumbnails()
 	}
+	r.refreshSummaries()
+}
+
+func (r *gridReads) refreshSummaries() {
 	for _, c := range r.cells {
 		r.cancelSummary(c.summaryRequest)
 		c.summaryReady = false
@@ -242,6 +251,7 @@ func (r *gridReads) load() {
 func (r *gridReads) loadSummaries(cells []*gridCell) {
 	ctx, cancel := context.WithCancel(r.lifetime)
 	request := &gridSummaryRequest{cancel: cancel, cells: cells}
+	generation := r.model.cullingSummaryGeneration.Peek()
 	ids := make([]int64, 0, len(cells))
 	for _, c := range cells {
 		c.summaryRequest = request
@@ -265,7 +275,7 @@ func (r *gridReads) loadSummaries(cells []*gridCell) {
 				c.summaryRequest = nil
 				if summary, ok := summaries[c.id]; err == nil && ok {
 					c.summaryReady = true
-					c.summary.Set(summary)
+					c.summary.Set(gridSummary{photo: summary, cullingGeneration: generation})
 				} else {
 					c.summaryFailures++
 					if c.summaryFailures < gridReadAttempts {

@@ -659,7 +659,9 @@ func (l *Library) ListOperations(ctx context.Context, beforeID int64, limit int)
 	if beforeID < 0 || limit < 1 || limit > api.MaxOperationPageSize {
 		return nil, invalid(fmt.Sprintf("invalid operation cursor or limit (1–%d)", api.MaxOperationPageSize))
 	}
-	rows, err := l.pool.Query(ctx, `SELECT id,type,source,coalesce(client_id,'') AS client_id,coalesce(client_name,'') AS client_name,state,created_at FROM operations WHERE ($1=0 OR id<$1) ORDER BY id DESC LIMIT $2`, beforeID, limit)
+	rows, err := l.pool.Query(ctx, `SELECT id,type,source,coalesce(client_id,'') AS client_id,coalesce(client_name,'') AS client_name,state,created_at,
+ (SELECT count(*) FROM operation_items WHERE operation_id=operations.id)
+ FROM operations WHERE ($1=0 OR id<$1) ORDER BY id DESC LIMIT $2`, beforeID, limit)
 	if err != nil {
 		return nil, err
 	}

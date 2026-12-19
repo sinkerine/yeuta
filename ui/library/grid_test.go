@@ -353,7 +353,7 @@ func TestGridInvalidationRejectsLateSummaryAndPreservesPreviewOnEdit(t *testing.
 		ui.OnCleanup(reads.close)
 	}, 680, 460)
 	defer tester.Close()
-	cell = &gridCell{id: 27, index: func() int { return 0 }, bounds: func() ui.Rect { return ui.Rect{H: 1} }, summary: ui.NewSignal(api.PhotoSummary{}), thumb: ui.NewSignal(preview)}
+	cell = &gridCell{id: 27, index: func() int { return 0 }, bounds: func() ui.Rect { return ui.Rect{H: 1} }, summary: ui.NewSignal(gridSummary{}), thumb: ui.NewSignal(preview)}
 	reads.cells[cell.id] = cell
 	reads.schedule()
 	next := func() gridSummaryFlight {
@@ -388,7 +388,7 @@ func TestGridInvalidationRejectsLateSummaryAndPreservesPreviewOnEdit(t *testing.
 	apply()
 	old.respond <- api.PhotoSummary{PhotoID: 27, Revision: 42, Rating: 5, Flag: api.FlagReject, ColorLabel: api.ColorGreen}
 	apply()
-	if got := cell.summary.Peek(); got != wants {
+	if got := cell.summary.Peek().photo; got != wants {
 		t.Fatalf("stale response overwrote summary: %+v", got)
 	}
 	reads.invalidate(2, 1)
@@ -450,7 +450,7 @@ func TestGridRetriesTransientReadsAndKeepsDefiniteAbsences(t *testing.T) {
 	tester := ui.NewTester(func() { r = newGridReads(m, ui.Current()) }, 680, 460)
 	defer tester.Close()
 	defer r.close()
-	cell := &gridCell{id: 11, summary: ui.NewSignal(api.PhotoSummary{}), thumb: ui.NewSignal(gridThumbnail{})}
+	cell := &gridCell{id: 11, summary: ui.NewSignal(gridSummary{}), thumb: ui.NewSignal(gridThumbnail{})}
 	r.loadSummaries([]*gridCell{cell})
 	r.loadThumbnail(cell)
 	for range 2 {

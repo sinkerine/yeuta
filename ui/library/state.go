@@ -65,19 +65,22 @@ type State struct {
 }
 
 type Model struct {
-	api              API
-	ctx              context.Context
-	dispatch         func(func())
-	state            *ui.Signal[State]
-	searchCancel     context.CancelFunc
-	searchGeneration uint64
-	refetchPending   bool
-	cullingHold      *cullingHold
+	api                      API
+	ctx                      context.Context
+	dispatch                 func(func())
+	state                    *ui.Signal[State]
+	searchCancel             context.CancelFunc
+	searchGeneration         uint64
+	refetchPending           bool
+	cullingHold              *cullingHold
+	cullingSummaryGeneration *ui.Signal[uint64]
+	culling                  *cullingController
+	editGeneration           uint64
 }
 
 func NewModel(ctx context.Context, service API, dispatch func(func())) *Model {
 	initial := State{Filter: api.Filter{Version: api.FilterVersion}, Connection: client.Connecting}
-	return &Model{api: service, ctx: ctx, dispatch: dispatch, state: ui.NewSignalFunc(initial, func(State, State) bool { return false })}
+	return &Model{api: service, ctx: ctx, dispatch: dispatch, cullingSummaryGeneration: ui.NewSignal(uint64(0)), state: ui.NewSignalFunc(initial, func(State, State) bool { return false })}
 }
 
 // State tracks the model in a mygo view. Snapshot is the untracked equivalent
@@ -87,8 +90,9 @@ func (m *Model) Snapshot() State          { return m.state.Peek() }
 func (m *Model) API() API                 { return m.api }
 func (m *Model) Context() context.Context { return m.ctx }
 
-// CanTargetSelection gates actions on a complete, successful query.
-func (s State) CanTargetSelection() bool { return s.Loaded && !s.Searching && s.SearchError == "" }
+// CanTargetSelection gates actions until the current query has a complete list.
+// Background refetches retain that list and its selection, even on failure.
+func (s State) CanTargetSelection() bool { return s.Loaded }
 
 func (m *Model) SetQuery(filter api.Filter, sort *api.Sort) {
 	m.cancelSearch()

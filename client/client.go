@@ -23,6 +23,11 @@ type Client struct {
 }
 
 func New(origin, name, source string, transport *http.Client) (*Client, error) {
+	return NewWithIdentity(origin, name, source, newID(), transport)
+}
+
+// NewWithIdentity uses a persisted client ID for ownership of UI operations.
+func NewWithIdentity(origin, name, source, id string, transport *http.Client) (*Client, error) {
 	u, err := url.Parse(origin)
 	if err != nil || u == nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || (u.Path != "/" && u.Path != "") || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
 		return nil, errors.New("server address must be an HTTP or HTTPS origin (for example http://127.0.0.1:8484)")
@@ -30,10 +35,13 @@ func New(origin, name, source string, transport *http.Client) (*Client, error) {
 	if strings.TrimSpace(name) == "" || (source != "web" && source != "desktop") {
 		return nil, errors.New("client needs a name and a web or desktop source")
 	}
+	if strings.TrimSpace(id) == "" {
+		return nil, errors.New("client needs a non-empty ID")
+	}
 	if transport == nil {
 		transport = http.DefaultClient
 	}
-	return &Client{origin: u.Scheme + "://" + u.Host, name: name, source: source, id: newID(), http: transport}, nil
+	return &Client{origin: u.Scheme + "://" + u.Host, name: name, source: source, id: id, http: transport}, nil
 }
 
 func newID() string {

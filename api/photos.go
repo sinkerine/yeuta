@@ -154,6 +154,7 @@ type GetPhotoSummariesRequest struct {
 // PhotoSummary is the lightweight grid record, with no EXIF, files or image bytes.
 type PhotoSummary struct {
 	PhotoID    int64      `json:"photo_id"`
+	FileName   string     `json:"file_name"`
 	Revision   int64      `json:"revision"`
 	Rating     int        `json:"rating"`
 	Flag       Flag       `json:"flag"`

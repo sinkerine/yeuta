@@ -158,6 +158,7 @@ func FilterBar(model *Model) {
 							filter, collectionName := model.Snapshot().Filter, strings.TrimSpace(name.Peek())
 							saving.Set(true)
 							saveStatus.Set("")
+							model.editGeneration++
 							StartAction(model, func(ctx context.Context, service API) (api.Collection, error) {
 								return filterbarSave(ctx, service, filter, collectionName)
 							}, func(result api.Collection, err error) {
