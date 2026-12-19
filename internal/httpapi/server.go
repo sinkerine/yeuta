@@ -80,3 +80,6 @@ func writeError(w http.ResponseWriter, err api.Error) {
 	w.WriteHeader(status)
 	_, _ = w.Write(body)
 }
+
+// Close aborts active HTTP connections if the graceful drain deadline elapsed.
+func (s *Server) Close() error { return s.http.Close() }

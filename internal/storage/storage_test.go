@@ -301,3 +301,60 @@ func TestCreateAtomicDirectorySyncFailure(t *testing.T) {
 	assertFile(t, dir, "uploads/upload.raw", "upload")
 	assertEntries(t, filepath.Join(dir, "uploads"), "upload.raw")
 }
+
+func TestCreateAtomicValidated(t *testing.T) {
+	dir := t.TempDir()
+	root := openRoot(t, dir)
+	if err := root.CreateAtomic(t.Context(), "photo.arw", strings.NewReader("original")); err != nil {
+		t.Fatal(err)
+	}
+	rejected := errors.New("invalid staged file")
+	for _, tc := range []struct {
+		name           string
+		reject, cancel bool
+		wantErr        error
+	}{
+		{name: "invalid", reject: true, wantErr: rejected},
+		{name: "cancelled after validation", cancel: true, wantErr: context.Canceled},
+		{name: "collision fallback"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			validations := 0
+			name, err := root.CreateAtomicValidated(ctx, "photo.arw", "other.arw", strings.NewReader("staged"), func(r io.ReaderAt, info fs.FileInfo) error {
+				validations++
+				data := make([]byte, 6)
+				if _, err := r.ReadAt(data, 0); err != nil || string(data) != "staged" || info.Size() != 6 {
+					t.Fatalf("data=%q size=%d err=%v", data, info.Size(), err)
+				}
+				assertFile(t, dir, "photo.arw", "original")
+				if _, err := root.Stat("other.arw"); !errors.Is(err, fs.ErrNotExist) {
+					t.Fatalf("staging exposed final name: %v", err)
+				}
+				if tc.cancel {
+					cancel()
+				}
+				if tc.reject {
+					return rejected
+				}
+				return nil
+			})
+			if !errors.Is(err, tc.wantErr) || validations != 1 {
+				t.Fatalf("name=%q err=%v validations=%d", name, err, validations)
+			}
+			if tc.wantErr != nil {
+				if name != "" {
+					t.Fatalf("unexpected publication %q", name)
+				}
+				assertEntries(t, dir, "photo.arw")
+			} else {
+				if name != "other.arw" {
+					t.Fatalf("published %q", name)
+				}
+				assertFile(t, dir, name, "staged")
+				assertEntries(t, dir, "other.arw", "photo.arw")
+			}
+		})
+	}
+}

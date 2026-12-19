@@ -83,6 +83,9 @@ func (cfg config) validate() error {
 	for i, root := range cfg.Roots {
 		if root.UploadTarget {
 			uploadTargets++
+			if root.ReadOnly {
+				return fmt.Errorf("roots[%d]: upload target must not be read-only", i)
+			}
 		}
 		dirs = append(dirs, directory{fmt.Sprintf("roots[%d].path", i), root.Path})
 	}

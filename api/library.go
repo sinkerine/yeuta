@@ -77,6 +77,15 @@ type CreateUploadResult struct {
 	UploadURL string `json:"upload_url"`
 }
 
+// UploadResult identifies the stored original and its cataloged photo. Nil
+// Duplicate means the advisory duplicate status could not be determined.
+type UploadResult struct {
+	PhotoID   int64  `json:"photo_id"`
+	FileName  string `json:"file_name"`
+	Duplicate *bool  `json:"duplicate"`
+}
+
+// Uploads owns one process's upload tokens and publishes into one configured root.
 type FolderProblemCode string
 
 const (

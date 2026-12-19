@@ -212,3 +212,56 @@ func TestQueueRepeatedProgressDoesNotChangeJob(t *testing.T) {
 		t.Fatalf("repeated progress changed timestamp: unchanged=%v err=%v", unchanged, err)
 	}
 }
+
+func TestEnqueueOnce(t *testing.T) {
+	queue, _, dsn := openQueue(t)
+	ctx := t.Context()
+	inputs := []json.RawMessage{json.RawMessage(`{"a":1.00,"b":2}`), json.RawMessage(`{"b":2,"a":1}`)}
+	type outcome struct {
+		id      int64
+		created bool
+		err     error
+	}
+	results := make(chan outcome, 12)
+	for i := range cap(results) {
+		go func() {
+			id, created, err := queue.EnqueueOnce(ctx, "scan", 0, inputs[i%2])
+			results <- outcome{id, created, err}
+		}()
+	}
+	var id int64
+	var created int
+	for range cap(results) {
+		r := <-results
+		if id == 0 {
+			id = r.id
+		}
+		if r.err != nil || r.id != id || id == 0 {
+			t.Fatalf("enqueue = %+v; want id %d", r, id)
+		}
+		if r.created {
+			created++
+		}
+	}
+	if created != 1 {
+		t.Fatalf("created %d jobs", created)
+	}
+	restarted := NewQueue(openPool(t, dsn))
+	check := func(wantCreated bool) {
+		t.Helper()
+		got, created, err := restarted.EnqueueOnce(ctx, "scan", 0, inputs[1])
+		if err != nil || created != wantCreated || (got != id) != wantCreated {
+			t.Fatalf("enqueue = %d, %v, %v; initial id %d; want created=%v", got, created, err, id, wantCreated)
+		}
+	}
+	check(false)
+	claimed, err := restarted.Claim(ctx, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(false)
+	if err := restarted.Complete(ctx, claimed, nil); err != nil {
+		t.Fatal(err)
+	}
+	check(true)
+}

@@ -1,0 +1,47 @@
+package equipment
+
+import (
+	"sync"
+	"sync/atomic"
+)
+
+// ActiveProfiles holds the committed equipment snapshot shared by ingest and
+// reload. Ingest must retain the acquisition until its catalog write returns.
+type ActiveProfiles struct {
+	gate     sync.RWMutex
+	snapshot atomic.Pointer[Profiles]
+}
+
+func NewActiveProfiles(initial *Profiles) *ActiveProfiles {
+	a := new(ActiveProfiles)
+	a.snapshot.Store(initial)
+	return a
+}
+
+// Snapshot reads the last committed snapshot without blocking re-match.
+func (a *ActiveProfiles) Snapshot() *Profiles { return a.snapshot.Load() }
+
+func (a *ActiveProfiles) Acquire() (*Profiles, func()) {
+	a.gate.RLock()
+	return a.Snapshot(), a.gate.RUnlock
+}
+
+// Replace excludes ingest while rematch commits and keeps the previous snapshot
+// if rematch fails. Callers serialize building and replacing reload candidates.
+func (a *ActiveProfiles) Replace(candidate *Profiles, rematch func() error) error {
+	a.gate.Lock()
+	defer a.gate.Unlock()
+	if err := rematch(); err != nil {
+		return err
+	}
+	a.snapshot.Store(candidate)
+	return nil
+}
+
+func (a *ActiveProfiles) Match(makeName, model, lensName string) (string, string) {
+	return a.Snapshot().Match(makeName, model, lensName)
+}
+
+func (a *ActiveProfiles) AcceptsRawExtension(cameraID, extension string) bool {
+	return a.Snapshot().AcceptsRawExtension(cameraID, extension)
+}

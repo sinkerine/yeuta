@@ -16,6 +16,14 @@ type ProfileMatcher interface {
 	AcceptsRawExtension(cameraID, extension string) bool
 }
 
+// AcquireProfiles pins a matcher through publication when reload is enabled.
+func AcquireProfiles(profiles ProfileMatcher) (ProfileMatcher, func()) {
+	if active, ok := profiles.(*equipment.ActiveProfiles); ok {
+		return active.Acquire()
+	}
+	return profiles, func() {}
+}
+
 // IngestARW inspects a settled, caller-owned original, resolves its Develop
 // status, and publishes only after identity is established. It returns the
 // inspection for embedded preview extraction. The opener must be confined to
@@ -36,6 +44,17 @@ func IngestARW(ctx context.Context, catalog host.Catalog, open OpenOriginal, pro
 		return ARW{}, host.File{}, err
 	}
 	observation.Size, observation.MTime = stat.Size(), stat.ModTime()
+	profiles, release := AcquireProfiles(profiles)
+	defer release()
+	observation = describeARW(profiles, inspected, observation)
+	file, err := identifyOpened(ctx, catalog, open, original, observation)
+	if err != nil {
+		return ARW{}, host.File{}, err
+	}
+	return inspected, file, nil
+}
+
+func describeARW(profiles ProfileMatcher, inspected ARW, observation host.Observation) host.Observation {
 	observation.Metadata = inspected.Metadata
 	m := inspected.Metadata
 	observation.CameraProfileID, observation.LensProfileID = profiles.Match(m.CameraMake, m.CameraModel, m.LensName)
@@ -47,9 +66,5 @@ func IngestARW(ctx context.Context, catalog host.Catalog, open OpenOriginal, pro
 	default:
 		observation.DevelopStatus, observation.Error = "ready", ""
 	}
-	file, err := identifyOpened(ctx, catalog, open, original, observation)
-	if err != nil {
-		return ARW{}, host.File{}, err
-	}
-	return inspected, file, nil
+	return observation
 }

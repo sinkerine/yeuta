@@ -185,3 +185,10 @@ func TestParseConfigRelativePathsFromSymlinkCWD(t *testing.T) {
 		t.Fatalf("logical working directory hid overlap: %v", err)
 	}
 }
+
+func TestConfigRefusesReadOnlyUploadTarget(t *testing.T) {
+	cfg := config{Ingest: ingestConfig{SettleSeconds: 2, RescanMinutes: 15}, Roots: []rootConfig{{Name: "upload", Path: t.TempDir(), UploadTarget: true, ReadOnly: true}}, CacheDir: t.TempDir(), DataDir: t.TempDir()}
+	if err := cfg.validate(); err == nil || !strings.Contains(err.Error(), "read-only") {
+		t.Fatalf("validate = %v; want read-only upload target error", err)
+	}
+}

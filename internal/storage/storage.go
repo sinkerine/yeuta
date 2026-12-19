@@ -42,6 +42,25 @@ func (r *Root) Stat(name string) (fs.FileInfo, error) { return r.dir.Stat(name) 
 // FS exposes read-only traversal of the root.
 func (r *Root) FS() fs.FS { return r.dir.FS() }
 
+// CheckCapacity estimates whether size bytes fit on the root's filesystem.
+// Concurrent writes and quotas can still make a later write fail.
+func (r *Root) CheckCapacity(size int64) error {
+	dir, err := r.dir.Open(".")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = dir.Close() }()
+	var stat unix.Statfs_t
+	if err := unix.Fstatfs(int(dir.Fd()), &stat); err != nil {
+		return err
+	}
+	// Round up to blocks without overflowing for large declared lengths.
+	if stat.Bsize > 0 && size > 0 && uint64((size-1)/int64(stat.Bsize))+1 > stat.Bavail {
+		return ErrStorageFull
+	}
+	return nil
+}
+
 // CreateAtomic streams src into a new file in an existing directory. It syncs the
 // data before publishing and the parent directory afterwards. If the directory
 // sync fails, it returns an error and leaves the published file in place. It
@@ -54,18 +73,31 @@ func (r *Root) CreateAtomic(ctx context.Context, name string, src io.Reader) err
 	return r.createAtomic(ctx, name, src, (*os.File).Sync)
 }
 
-func (r *Root) createAtomic(ctx context.Context, name string, src io.Reader, syncDirectory func(*os.File) error) (err error) {
+func (r *Root) createAtomic(ctx context.Context, name string, src io.Reader, syncDirectory func(*os.File) error) error {
+	_, err := r.createAtomicFile(ctx, name, "", src, nil, syncDirectory)
+	return err
+}
+
+// CreateAtomicValidated runs validate on the synced staged file before publication.
+// On a name conflict it tries alternate in the same directory without copying again.
+// A nonempty returned path means the file was published, even if sync fails.
+func (r *Root) CreateAtomicValidated(ctx context.Context, name, alternate string, src io.Reader, validate func(io.ReaderAt, fs.FileInfo) error) (string, error) {
+	return r.createAtomicFile(ctx, name, alternate, src, validate, (*os.File).Sync)
+}
+
+func (r *Root) createAtomicFile(ctx context.Context, name, alternate string, src io.Reader, validate func(io.ReaderAt, fs.FileInfo) error, syncDirectory func(*os.File) error) (published string, err error) {
 	defer func() {
-		if errors.Is(err, unix.ENOSPC) {
+		if errors.Is(err, unix.ENOSPC) || errors.Is(err, unix.EDQUOT) {
 			err = fmt.Errorf("%w: %w", ErrStorageFull, err)
 		}
 	}()
 	if err := ctx.Err(); err != nil {
-		return err
+		return "", err
 	}
 	parentPath, leaf := filepath.Split(name)
-	if !filepath.IsLocal(name) || leaf == "" || leaf == "." || leaf == ".." {
-		return &fs.PathError{Op: "create atomic", Path: name, Err: fs.ErrInvalid}
+	alternateParent, alternateLeaf := filepath.Split(alternate)
+	if !validDestination(name, leaf) || (alternate != "" && (alternateParent != parentPath || !validDestination(alternate, alternateLeaf))) {
+		return "", &fs.PathError{Op: "create atomic", Path: name, Err: fs.ErrInvalid}
 	}
 	if parentPath == "" {
 		parentPath = "."
@@ -75,23 +107,22 @@ func (r *Root) createAtomic(ctx context.Context, name string, src io.Reader, syn
 	// publication or cleanup after the temporary file has been created.
 	parent, err := r.dir.OpenRoot(parentPath)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer func() { _ = parent.Close() }()
 	dir, err := parent.Open(".")
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer func() { _ = dir.Close() }()
 
 	tempName := ".yeuta-" + rand.Text() + ".tmp"
-	temp, err := parent.OpenFile(tempName, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)
+	temp, err := parent.OpenFile(tempName, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o666)
 	if err != nil {
-		return err
+		return "", err
 	}
-	published := false
 	defer func() {
-		if !published {
+		if published == "" {
 			if removeErr := parent.Remove(tempName); removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
 				err = errors.Join(err, removeErr)
 			}
@@ -105,21 +136,39 @@ func (r *Root) createAtomic(ctx context.Context, name string, src io.Reader, syn
 	if copyErr == nil {
 		copyErr = temp.Sync()
 	}
-	if err := errors.Join(copyErr, temp.Close()); err != nil {
-		return err
+	if copyErr == nil && validate != nil {
+		var info fs.FileInfo
+		info, copyErr = temp.Stat()
+		if copyErr == nil {
+			copyErr = validate(temp, info)
+		}
 	}
-	if err := ctx.Err(); err != nil {
-		return err
+	if err := errors.Join(copyErr, temp.Close()); err != nil {
+		return "", err
 	}
 
 	// Both names are single components of the held directory. NOREPLACE
 	// protects originals even when another writer races to create the name.
 	fd := int(dir.Fd())
-	if err := unix.Renameat2(fd, tempName, fd, leaf, unix.RENAME_NOREPLACE); err != nil {
-		return &os.LinkError{Op: "rename without replacement", Old: tempName, New: name, Err: err}
+	if err := ctx.Err(); err != nil {
+		return "", err
 	}
-	published = true
-	return syncDirectory(dir)
+	err = unix.Renameat2(fd, tempName, fd, leaf, unix.RENAME_NOREPLACE)
+	if errors.Is(err, fs.ErrExist) && alternate != "" {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		name = alternate
+		err = unix.Renameat2(fd, tempName, fd, alternateLeaf, unix.RENAME_NOREPLACE)
+	}
+	if err != nil {
+		return "", &os.LinkError{Op: "rename without replacement", Old: tempName, New: name, Err: err}
+	}
+	return name, syncDirectory(dir)
+}
+
+func validDestination(name, leaf string) bool {
+	return filepath.IsLocal(name) && leaf != "" && leaf != "." && leaf != ".."
 }
 
 type contextReader struct {

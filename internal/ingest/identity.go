@@ -96,6 +96,11 @@ func identifyOpened(ctx context.Context, catalog host.Catalog, open OpenOriginal
 	if err != nil {
 		return host.File{}, err
 	}
+	return identifyQuick(ctx, catalog, open, original, stat, observation)
+}
+
+// identifyQuick requires an observation and fingerprint from the supplied open version.
+func identifyQuick(ctx context.Context, catalog host.Catalog, open OpenOriginal, original *os.File, stat fs.FileInfo, observation host.Observation) (host.File, error) {
 	attempted := make(map[int64]bool)
 	for {
 		if err := checkOriginal(open, observation.Key, stat); err != nil {

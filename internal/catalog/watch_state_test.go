@@ -17,7 +17,7 @@ func TestFilesWatchedFoldersAndScanState(t *testing.T) {
 	for _, query := range []string{
 		`INSERT INTO computers(id,name,kind) VALUES ('00000000-0000-0000-0000-000000000002','other computer','desktop')`,
 		`INSERT INTO library_roots(computer_id,name,path) SELECT id,'remote','/fixture' FROM computers WHERE name='other computer'`,
-		`INSERT INTO watched_folders(root_id,rel_path,enabled) SELECT id,'.',true FROM library_roots`,
+		`INSERT INTO watched_folders(root_id,rel_path,enabled) SELECT id,'.',true FROM library_roots WHERE name='remote'`,
 		`INSERT INTO watched_folders(root_id,rel_path,enabled) SELECT id,'paused',false FROM library_roots WHERE name='incoming'`,
 	} {
 		if _, err := pool.Exec(ctx, query); err != nil {

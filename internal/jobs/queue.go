@@ -38,19 +38,51 @@ func NewQueue(pool *pgxpool.Pool) *Queue { return &Queue{pool: pool} }
 func (q *Queue) Enqueue(ctx context.Context, jobType string, priority int, input json.RawMessage) (int64, error) {
 	var id int64
 	err := pgx.BeginFunc(ctx, q.pool, func(tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, `
-		INSERT INTO jobs (type, priority, input) VALUES ($1, $2, $3)
-		RETURNING id`, jobType, priority, input).Scan(&id); err != nil {
-			return err
-		}
-		return recordJobs(ctx, tx, []int64{id})
+		var err error
+		id, err = insertJob(ctx, tx, jobType, priority, input)
+		return err
 	})
 	return id, err
+}
+
+// EnqueueOnce collapses equal work until the existing job reaches a terminal state.
+func (q *Queue) EnqueueOnce(ctx context.Context, jobType string, priority int, input json.RawMessage) (int64, bool, error) {
+	var id int64
+	var created bool
+	err := pgx.BeginTxFunc(ctx, q.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		// Hash JSONB by value (including equivalent numeric representations).
+		// Collisions only serialize unrelated requests; equality below is exact.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hash_record_extended(ROW($1::text, $2::jsonb), 17173))`, jobType, input); err != nil {
+			return err
+		}
+		err := tx.QueryRow(ctx, `SELECT id FROM jobs WHERE type=$1 AND input=$2::jsonb
+            AND state IN ('queued','running') ORDER BY id LIMIT 1`, jobType, input).Scan(&id)
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		id, err = insertJob(ctx, tx, jobType, priority, input)
+		created = err == nil
+		return err
+	})
+	return id, created && err == nil, err
+}
+
+func insertJob(ctx context.Context, tx pgx.Tx, jobType string, priority int, input json.RawMessage) (int64, error) {
+	var id int64
+	if err := tx.QueryRow(ctx, `INSERT INTO jobs (type, priority, input) VALUES ($1, $2, $3)
+        RETURNING id`, jobType, priority, input).Scan(&id); err != nil {
+		return 0, err
+	}
+	return id, recordJobs(ctx, tx, []int64{id})
 }
 
 // Claim recovers expired jobs and leases the highest-priority available job,
 // breaking ties by ID. It returns pgx.ErrNoRows if no job can be claimed.
 func (q *Queue) Claim(ctx context.Context, lease time.Duration) (Claim, error) {
+	return q.claimByType(ctx, lease, nil)
+}
+
+func (q *Queue) claimByType(ctx context.Context, lease time.Duration, kind *string) (Claim, error) {
 	if lease.Microseconds() <= 0 {
 		return Claim{}, invalidLease()
 	}
@@ -79,7 +111,7 @@ func (q *Queue) Claim(ctx context.Context, lease time.Duration) (Claim, error) {
 		}
 		err = tx.QueryRow(ctx, `
 			WITH next AS (
-				SELECT id FROM jobs WHERE state = 'queued'
+				SELECT id FROM jobs WHERE state = 'queued' AND ($2::text IS NULL OR type=$2)
 				ORDER BY priority DESC, id LIMIT 1 FOR UPDATE SKIP LOCKED
 			)
 			UPDATE jobs AS j SET
@@ -88,7 +120,7 @@ func (q *Queue) Claim(ctx context.Context, lease time.Duration) (Claim, error) {
 				started_at = clock_timestamp(), updated_at = clock_timestamp()
 			FROM next WHERE j.id = next.id
 			RETURNING j.id, j.type, j.state, j.progress, j.attempts, j.cancel_requested,
-			          j.created_at, j.input, j.priority, j.lease_until`, lease.Microseconds()).Scan(
+			          j.created_at, j.input, j.priority, j.lease_until`, lease.Microseconds(), kind).Scan(
 			&claim.Job.ID, &claim.Job.Type, &claim.Job.State, &claim.Job.Progress, &claim.Job.Attempts,
 			&claim.Job.CancelRequested, &claim.Job.CreatedAt, &claim.Input, &claim.Priority, &claim.LeaseUntil)
 		if errors.Is(err, pgx.ErrNoRows) {

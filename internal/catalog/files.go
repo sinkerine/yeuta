@@ -360,3 +360,14 @@ func (f *Files) LocalFiles(ctx context.Context, photoID int64) ([]host.File, err
 	}
 	return nil, api.Error{Code: api.Unavailable, Message: "no available original"}
 }
+
+// HasOtherAvailableOriginal excludes only the just-uploaded server path.
+func (f *Files) HasOtherAvailableOriginal(ctx context.Context, photoID int64, uploaded host.FileKey) (bool, error) {
+	var exists bool
+	err := f.pool.QueryRow(ctx, `SELECT EXISTS (
+        SELECT 1 FROM photo_files f JOIN library_roots r ON r.id=f.root_id
+        WHERE f.photo_id=$1 AND f.available
+          AND NOT (r.computer_id=$2 AND r.name=$3 AND f.rel_path=$4)
+    )`, photoID, f.computerID, uploaded.Root, uploaded.RelPath).Scan(&exists)
+	return exists, err
+}

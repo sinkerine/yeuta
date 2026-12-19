@@ -50,3 +50,21 @@ func TestSyncRootsLeavesUnchangedRow(t *testing.T) {
 		t.Fatalf("unchanged root was written: %s -> %s", before, after)
 	}
 }
+
+func TestSyncRootsRegistersUploadTargetWithoutReenabling(t *testing.T) {
+	ctx, pool, files, dir, _ := setupFiles(t)
+	roots := []catalog.RootConfig{{Name: "new-target", Path: dir, UploadTarget: true}}
+	for _, want := range []bool{true, false} {
+		if err := files.SyncRoots(ctx, roots); err != nil {
+			t.Fatal(err)
+		}
+		var enabled bool
+		err := pool.QueryRow(ctx, `SELECT w.enabled FROM watched_folders w JOIN library_roots r ON w.root_id=r.id WHERE r.name='new-target' AND w.rel_path='.'`).Scan(&enabled)
+		if err != nil || enabled != want {
+			t.Fatalf("root watch = %v, %v; want %v", enabled, err, want)
+		}
+		if _, err := pool.Exec(ctx, `UPDATE watched_folders SET enabled=false WHERE root_id=(SELECT id FROM library_roots WHERE name='new-target')`); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

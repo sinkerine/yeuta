@@ -42,7 +42,8 @@ const (
 	maxPreviews = 32
 )
 
-var errInvalidTIFF = errors.New("invalid or incomplete TIFF structure")
+var errInvalidTIFF = errors.New("invalid TIFF structure")
+var errIncompleteTIFF = errors.New("incomplete TIFF data")
 
 // InspectARW checks TIFF directories and data extents and extracts EXIF without
 // decoding the RAW or previews. The caller separately checks settling by size and mtime.
@@ -61,7 +62,7 @@ func (t *tiffReader) inside(offset, length int64) bool {
 
 func (t *tiffReader) read(offset int64, dst []byte) error {
 	if !t.inside(offset, int64(len(dst))) {
-		return errInvalidTIFF
+		return errIncompleteTIFF
 	}
 	n, err := t.file.ReadAt(dst, offset)
 	if n == len(dst) && (err == nil || errors.Is(err, io.EOF)) {
@@ -146,7 +147,7 @@ func (t *tiffReader) inspect() (ARW, error) {
 		}
 	}
 	if raw.length == 0 {
-		return ARW{}, fmt.Errorf("%w: no RAW data", errInvalidTIFF)
+		return ARW{}, fmt.Errorf("%w: no RAW data", errIncompleteTIFF)
 	}
 	// Check the declared RAW payload, not unrelated padding at physical EOF.
 	if err := t.checkTail(raw); err != nil {
@@ -196,8 +197,11 @@ func (t *tiffReader) directory(offset uint32) (map[uint16]tiffValue, uint32, err
 		length := width * int64(count)
 		if length > 4 {
 			value.offset = int64(t.order.Uint32(entry[8:]))
-			if value.offset < 8 || !t.inside(value.offset, length) {
+			if value.offset < 8 {
 				return nil, 0, errInvalidTIFF
+			}
+			if !t.inside(value.offset, length) {
+				return nil, 0, errIncompleteTIFF
 			}
 		}
 		if _, exists := values[tag]; exists {
@@ -327,7 +331,7 @@ func (t *tiffReader) checkTail(span arwSpan) error {
 		return err
 	}
 	if tail == [512]byte{} {
-		return fmt.Errorf("%w: empty data tail", errInvalidTIFF)
+		return fmt.Errorf("%w: empty data tail", errIncompleteTIFF)
 	}
 	return nil
 }
@@ -353,8 +357,11 @@ func (t *tiffReader) imageData(tags map[uint16]tiffValue, info *ARW) (arwSpan, e
 		}
 		for i, offset := range off {
 			span := arwSpan{int64(offset), int64(size[i])}
-			if span.offset < 8 || span.length == 0 || !t.inside(span.offset, span.length) {
+			if span.offset < 8 || span.length == 0 {
 				return arwSpan{}, errInvalidTIFF
+			}
+			if !t.inside(span.offset, span.length) {
+				return arwSpan{}, errIncompleteTIFF
 			}
 			if pair[0] == 513 || (!raw && len(off) == 1 && t.number(tags[259]) == 6) {
 				if len(info.previews) >= maxPreviews {

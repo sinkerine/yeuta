@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"time"
 )
 
@@ -29,6 +30,16 @@ type WriteRequest struct {
 	ChangeID    string `json:"change_id,omitempty"`
 	ClientID    string `json:"client_id,omitempty"`
 	OperationID *int64 `json:"operation_id,omitempty"`
+}
+
+const MaxClientIDBytes = 128
+
+// ValidateClientID is shared by write use cases, regardless of transport.
+func (r WriteRequest) ValidateClientID() error {
+	if len(r.ClientID) > MaxClientIDBytes {
+		return Error{Code: InvalidArgument, Message: fmt.Sprintf("client_id must be at most %d bytes", MaxClientIDBytes)}
+	}
+	return nil
 }
 
 type TargetWriteRequest struct {

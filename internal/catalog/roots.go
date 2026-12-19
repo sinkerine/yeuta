@@ -54,15 +54,24 @@ func (f *Files) SyncRoots(ctx context.Context, roots []RootConfig) error {
       IS DISTINCT FROM (excluded.path,excluded.read_only,excluded.is_upload_target)
     RETURNING id`, f.computerID, root.Name, root.Path, root.ReadOnly, root.UploadTarget).Scan(&id)
 			if errors.Is(err, pgx.ErrNoRows) {
-				if _, err := f.rootID(ctx, tx, root.Name); err != nil {
+				id, err = f.rootID(ctx, tx, root.Name)
+				if err != nil {
 					return fmt.Errorf("cannot sync unchanged or conflicting root %q: %w", root.Name, err)
 				}
-				continue
-			}
-			if err != nil {
+			} else if err != nil {
 				return err
+			} else {
+				rootIDs = append(rootIDs, id)
 			}
-			rootIDs = append(rootIDs, id)
+			if root.UploadTarget {
+				tag, err := tx.Exec(ctx, `INSERT INTO watched_folders(root_id,rel_path,enabled) VALUES ($1,'.',true) ON CONFLICT DO NOTHING`, id)
+				if err != nil {
+					return err
+				}
+				if tag.RowsAffected() != 0 {
+					rootIDs = append(rootIDs, id)
+				}
+			}
 		}
 		ids, err := changedIDs(ctx, tx, `UPDATE photo_files p SET available=false FROM library_roots r
    WHERE p.root_id=r.id AND r.computer_id=$1 AND NOT (r.name=ANY($2::text[])) AND p.available RETURNING p.photo_id`, f.computerID, names)
@@ -88,7 +97,8 @@ func (f *Files) SyncRoots(ctx context.Context, roots []RootConfig) error {
 		if err := recordChange(ctx, tx, api.ChangePhoto, slices.Compact(photoIDs), "availability"); err != nil {
 			return err
 		}
-		return recordChange(ctx, tx, api.ChangeFolder, rootIDs)
+		slices.Sort(rootIDs)
+		return recordChange(ctx, tx, api.ChangeFolder, slices.Compact(rootIDs))
 	})
 }
 
