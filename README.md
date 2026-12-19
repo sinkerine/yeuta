@@ -4,7 +4,7 @@ Yeuta is a self-hosted RAW photo catalog and editor consisting of a PostgreSQL-b
 
 ## Watching folders before photos appear
 
-Configured roots are not scanned automatically: photos appear in the catalog only after their folder is watched.
+The root marked `upload_target = true` is watched automatically from the first start. Other roots are not scanned automatically: their photos appear in the catalog only after you watch the folder.
 
 1. Open the Yeuta web or desktop client and look under **Folders** in the left sidebar.
 2. Click the root or subfolder that holds your photos.
@@ -29,7 +29,7 @@ To try Yeuta immediately with a temporary local PostgreSQL instance, generated s
 just dev
 ```
 
-Set `YEUTA_DEV_PORT` to use a port other than `8484`. After the window opens, watch the `generated` folder in the sidebar to catalog the sample photos.
+Set `YEUTA_DEV_PORT` to use a port other than `8484`. The demo configures `generated` as the `upload_target` root, so it is watched from the start and the sample photos appear automatically.
 
 ### Real server and desktop client
 
@@ -40,7 +40,7 @@ just build-server
 CGO_ENABLED=0 go build -o "$YEUTA_SCRATCH/web-build/yeuta" ./cmd/yeuta
 ```
 
-2. Prepare a PostgreSQL database, a mode-`0600` file containing its connection string (for example `postgres://yeuta:CHANGE_ME@127.0.0.1:5432/yeuta?sslmode=disable`), directories for photos, uploads, cache, data, and equipment, and a `server.toml` (see [Configuration](#configuration) below).
+2. Prepare a PostgreSQL database, a mode-`0600` file containing its connection string (`postgres://yeuta:CHANGE_ME@127.0.0.1:5432/yeuta?sslmode=disable`), directories for photos, uploads, cache, data, equipment, and exports, and a `server.toml` (see [Configuration](#configuration) below). Outside Docker, set `listen = "127.0.0.1:8484"` and replace the container paths in the example `server.toml` with your local host paths.
 
 3. Start the server (stop cleanly with `Ctrl+C` or `SIGTERM`):
 
@@ -48,7 +48,7 @@ CGO_ENABLED=0 go build -o "$YEUTA_SCRATCH/web-build/yeuta" ./cmd/yeuta
 "$YEUTA_SCRATCH/web-build/yeutad" -config /path/to/server.toml
 ```
 
-4. Open `http://127.0.0.1:8484` in a browser or launch the desktop client:
+4. Open `http://127.0.0.1:8484` (or `http://localhost:8484`) in a browser, or launch the desktop client:
 
 ```sh
 "$YEUTA_SCRATCH/web-build/yeuta" -server http://127.0.0.1:8484
@@ -68,12 +68,12 @@ docker build -t yeuta:local .
 
 ### Configuration
 
-Create a `server.toml` and a separate file containing the PostgreSQL connection string (referenced by `database_url_file`):
+Create a `server.toml` and a separate mode-`0600` file containing the PostgreSQL connection string (referenced by `database_url_file`):
 
 ```toml
 listen = "0.0.0.0:8484"
-allowed_hosts = ["localhost:8484", "yeuta.example:8484"]
-allowed_origins = ["http://localhost:8484", "http://yeuta.example:8484"]
+allowed_hosts = ["localhost:8484", "127.0.0.1:8484"]
+allowed_origins = ["http://localhost:8484", "http://127.0.0.1:8484"]
 database_url_file = "/run/secrets/yeuta-db"
 cache_dir = "/var/cache/yeuta"
 data_dir = "/var/lib/yeuta"
@@ -94,20 +94,24 @@ name = "default"
 path = "/srv/exports"
 ```
 
-- `allowed_hosts` must list every `Host` header value clients will use to reach `yeutad` (including non-default ports). Requests with any other `Host` receive `403`.
+- `allowed_hosts` must list every `Host` header value clients use to reach `yeutad` (including non-default ports); add your host name if you serve behind a proxy. Requests with any other `Host` receive `403`.
 - `allowed_origins` must list every browser `Origin` allowed to call the API or `/mcp`.
-- Put the PostgreSQL DSN (for example `postgres://yeuta:CHANGE_ME@postgres:5432/yeuta?sslmode=disable`) in a mode-`0600` file mounted at `/run/secrets/yeuta-db`.
-- Roots, `cache_dir`, `data_dir`, and `export_destinations` must not overlap, and exactly one root must set `upload_target = true`.
+- With Docker, put `postgres://yeuta:CHANGE_ME@yeuta-postgres:5432/yeuta?sslmode=disable` in the mode-`0600` file mounted at `/run/secrets/yeuta-db`.
+- Without Docker, use `listen = "127.0.0.1:8484"`, put `postgres://yeuta:CHANGE_ME@127.0.0.1:5432/yeuta?sslmode=disable` in your database URL file, and replace the container paths above with your local host paths.
+- Roots, `cache_dir`, `data_dir`, and `export_destinations` must not overlap. Exactly one root must set `upload_target = true`, and that root is watched automatically from the first start.
 
 ### Run
 
-Create a dedicated Docker network and run PostgreSQL alongside `yeutad` (or connect `yeutad` to your existing PostgreSQL network):
+Create a dedicated Docker network and a named volume for PostgreSQL, start PostgreSQL, and wait until it accepts connections:
 
 ```sh
 docker network create yeuta-net
+docker volume create yeuta-pgdata
 docker run -d --name yeuta-postgres --network yeuta-net \
+  -v yeuta-pgdata:/var/lib/postgresql \
   -e POSTGRES_USER=yeuta -e POSTGRES_PASSWORD=CHANGE_ME -e POSTGRES_DB=yeuta \
   postgres:18
+until docker exec yeuta-postgres pg_isready -h 127.0.0.1 -U yeuta; do sleep 1; done
 ```
 
 The `yeutad` container runs as a non-root user (`65532:65532`) by default. Pass `--user "$(id -u):$(id -g)"` so mounted photo, upload, cache, and data directories keep their host owner:
@@ -127,4 +131,8 @@ docker run --rm --name yeutad --network yeuta-net \
   yeuta:local
 ```
 
-Keep port publishing bound to `127.0.0.1` or your private network/reverse proxy interface, because `yeutad` relies on network isolation rather than in-app logins.
+Open `http://127.0.0.1:8484` (or `http://localhost:8484`) in a browser. Keep port publishing bound to `127.0.0.1` or your private network/reverse proxy interface, because `yeutad` relies on network isolation rather than in-app logins.
+
+### Backups
+
+Back up the PostgreSQL database (for example with `pg_dump`): it holds the catalog, including ratings, flags, tags, and collections. The named volume `yeuta-pgdata` preserves database data across container replacements, while your photo files stay separate in your photo and upload directories and need their own backup.
