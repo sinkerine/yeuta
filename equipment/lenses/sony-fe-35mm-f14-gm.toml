@@ -1,0 +1,9 @@
+id = "sony-fe-35mm-f14-gm"
+version = 1
+enabled = true
+
+[match]
+lens_name = "FE 35mm F1.4 GM"
+
+[correction]
+source = "lensfun"

@@ -9,6 +9,10 @@ import (
 )
 
 type Catalog interface {
+	// WatchedFolders lists this computer's registered folders, including disabled watches.
+	WatchedFolders(context.Context) ([]WatchedFolder, error)
+	// RecordScan records the completion of a scan for a registered folder.
+	RecordScan(context.Context, api.FolderRef, time.Time, string) error
 	// ObservedFiles lists prior observations in the scan scope for reconciliation.
 	ObservedFiles(context.Context, api.FolderRef) ([]File, error)
 	// ObserveFile records a complete file or returns the candidates that must be
@@ -28,6 +32,13 @@ type Catalog interface {
 	LocalFiles(context.Context, int64) ([]File, error)
 }
 
+type WatchedFolder struct {
+	Folder     api.FolderRef
+	Enabled    bool
+	LastScanAt *time.Time
+	LastError  string
+}
+
 // FileKey identifies a path under a configured root, never an absolute path.
 type FileKey struct {
 	Root    string
@@ -35,11 +46,12 @@ type FileKey struct {
 }
 
 type File struct {
-	Key     FileKey
-	ID      int64
-	PhotoID int64
-	Size    int64
-	MTime   time.Time
+	Key            FileKey
+	ID             int64
+	PhotoID        int64
+	Size           int64
+	MTime          time.Time
+	HasContentHash bool
 }
 
 // ObserveResult contains either a recorded File or a nonempty Compare list.

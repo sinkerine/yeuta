@@ -77,14 +77,31 @@ type CreateUploadResult struct {
 	UploadURL string `json:"upload_url"`
 }
 
+type FolderProblemCode string
+
+const (
+	FolderProblemIncomplete      FolderProblemCode = "incomplete"
+	FolderProblemCorrupt         FolderProblemCode = "corrupt"
+	FolderProblemIdentityPending FolderProblemCode = "identity_pending"
+	FolderProblemUnreadable      FolderProblemCode = "unreadable"
+	FolderProblemUnsupported     FolderProblemCode = "unsupported"
+)
+
+type FolderProblem struct {
+	Path   string            `json:"path"`
+	Code   FolderProblemCode `json:"code"`
+	Reason string            `json:"reason"`
+}
+
 type LibraryFolder struct {
-	Root       string     `json:"root"`
-	Path       string     `json:"path"`
-	Computer   string     `json:"computer"`
-	PhotoCount int        `json:"photo_count"`
-	Watched    bool       `json:"watched"`
-	LastScanAt *time.Time `json:"last_scan_at,omitempty"`
-	LastError  string     `json:"last_error,omitempty"`
+	Root       string          `json:"root"`
+	Path       string          `json:"path"`
+	Computer   string          `json:"computer"`
+	PhotoCount int             `json:"photo_count"`
+	Watched    bool            `json:"watched"`
+	LastScanAt *time.Time      `json:"last_scan_at,omitempty"`
+	LastError  string          `json:"last_error,omitempty"`
+	Problems   []FolderProblem `json:"problems,omitempty"`
 }
 
 type ListLibraryFoldersRequest struct {

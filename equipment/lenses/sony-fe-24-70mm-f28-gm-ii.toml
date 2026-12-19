@@ -1,0 +1,9 @@
+id = "sony-fe-24-70mm-f28-gm-ii"
+version = 1
+enabled = true
+
+[match]
+lens_name = "FE 24-70mm F2.8 GM II"
+
+[correction]
+source = "lensfun"

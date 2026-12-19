@@ -3,6 +3,7 @@ package hosttest
 
 import (
 	"context"
+	"time"
 
 	"github.com/sinkerine/yeuta/api"
 	"github.com/sinkerine/yeuta/internal/host"
@@ -10,6 +11,8 @@ import (
 
 // Fake delegates each call to its configured function. Unexpected calls panic.
 type Fake struct {
+	WatchedFoldersFunc    func(context.Context) ([]host.WatchedFolder, error)
+	RecordScanFunc        func(context.Context, api.FolderRef, time.Time, string) error
 	ObservedFilesFunc     func(context.Context, api.FolderRef) ([]host.File, error)
 	ObserveFileFunc       func(context.Context, host.Observation) (host.ObserveResult, error)
 	RecordContentHashFunc func(context.Context, host.File, [32]byte) (int64, error)
@@ -18,6 +21,14 @@ type Fake struct {
 }
 
 var _ host.Catalog = (*Fake)(nil)
+
+func (f *Fake) WatchedFolders(ctx context.Context) ([]host.WatchedFolder, error) {
+	return f.WatchedFoldersFunc(ctx)
+}
+
+func (f *Fake) RecordScan(ctx context.Context, folder api.FolderRef, at time.Time, reason string) error {
+	return f.RecordScanFunc(ctx, folder, at, reason)
+}
 
 func (f *Fake) ObservedFiles(ctx context.Context, folder api.FolderRef) ([]host.File, error) {
 	return f.ObservedFilesFunc(ctx, folder)
