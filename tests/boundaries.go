@@ -47,6 +47,12 @@ func boundaryIssues(root string, files []string) []string {
 			if inTree(importPath, modulePath+"/internal/worker") && isCGOFreeCommand(file) {
 				report(spec.Pos(), "the cgo-free commands may not import internal/worker")
 			}
+			if fileWorkPackage(file) && inTree(importPath, modulePath+"/internal/catalog") {
+				report(spec.Pos(), "file work must use internal/host instead of importing internal/catalog")
+			}
+			if inTree(file, "api") && (inTree(importPath, modulePath+"/internal") || inTree(importPath, modulePath+"/cmd")) {
+				report(spec.Pos(), "api must not import server packages")
+			}
 			if inTree(file, "develop") && !pureDevelopImport(importPath) {
 				report(spec.Pos(), "develop must not import I/O-capable packages: "+importPath)
 			}
@@ -73,6 +79,15 @@ func boundaryIssues(root string, files []string) []string {
 
 func inTree(name, prefix string) bool {
 	return name == prefix || strings.HasPrefix(name, prefix+"/")
+}
+
+func fileWorkPackage(file string) bool {
+	for _, dir := range []string{"host", "ingest", "storage", "local", "worker"} {
+		if inTree(file, "internal/"+dir) {
+			return true
+		}
+	}
+	return false
 }
 
 func isCGOFreeCommand(file string) bool {

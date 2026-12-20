@@ -1,0 +1,8 @@
+id = "sony-ilce-7cm2"
+version = 1
+enabled = true
+raw_extensions = ["arw"]
+
+[match]
+make = "SONY"
+model = "ILCE-7CM2"

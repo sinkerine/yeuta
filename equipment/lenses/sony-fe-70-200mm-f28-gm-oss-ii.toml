@@ -1,0 +1,9 @@
+id = "sony-fe-70-200mm-f28-gm-oss-ii"
+version = 1
+enabled = true
+
+[match]
+lens_name = "FE 70-200mm F2.8 GM OSS II"
+
+[correction]
+source = "metadata"

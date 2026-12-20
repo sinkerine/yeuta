@@ -11,7 +11,8 @@
       devShells.${system}.default = pkgs.mkShell {
         packages = with pkgs; [
           go_1_27 git git-lfs gcc pkg-config postgresql_18
-          chromium firefox exiftool just golangci-lint
+          chromium firefox chromedriver geckodriver exiftool just golangci-lint
+          xorg-server xdotool imagemagick tesseract
           gtk4 webkitgtk_6_0 vulkan-loader vulkan-tools
         ];
 
@@ -24,7 +25,7 @@
           mkdir -p "$GOCACHE" "$GOMODCACHE"
           # Pure-Go mygo loads native libraries by soname. The Vulkan loader
           # discovers the host ICD; the shell does not ship a GPU driver.
-          export LD_LIBRARY_PATH="${pkgs.lib.makeLibraryPath (with pkgs; [ gtk4 webkitgtk_6_0 vulkan-loader ])}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          export LD_LIBRARY_PATH="${pkgs.lib.makeLibraryPath (with pkgs; [ gtk4 webkitgtk_6_0 vulkan-loader glib cairo gdk-pixbuf pango libx11 libsoup_3 ])}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           unset workspace
         '';
       };

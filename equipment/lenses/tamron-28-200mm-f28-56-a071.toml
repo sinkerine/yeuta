@@ -1,0 +1,9 @@
+id = "tamron-28-200mm-f28-56-a071"
+version = 1
+enabled = true
+
+[match]
+lens_name = "E 28-200mm F2.8-5.6 A071"
+
+[correction]
+source = "lensfun"

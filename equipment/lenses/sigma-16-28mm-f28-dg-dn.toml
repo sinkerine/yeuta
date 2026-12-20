@@ -1,0 +1,9 @@
+id = "sigma-16-28mm-f28-dg-dn"
+version = 1
+enabled = true
+
+[match]
+lens_name = "16-28mm F2.8 DG DN | Contemporary 022"
+
+[correction]
+source = "lensfun"

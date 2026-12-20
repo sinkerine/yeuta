@@ -68,24 +68,24 @@ T006 and T008 write to scratch only. Their findings, and any timing that T008 me
 
 Using the queue for scans and hashing (T021) is connected when T020 joins.
 
-- [ ] T011 [P] Write tests in `internal/storage/storage_test.go` for root confinement, symlinks leaving a root, atomic writes and a full disk, then implement `internal/storage/` (E15, E18, FR-019)
-- [ ] T012 [P] Write tests in `cmd/yeutad/config_test.go` for `contracts/configuration.md` (unknown keys, overlapping paths, exactly one upload target), then implement `cmd/yeutad/config.go`
-- [ ] T013 [P] Write migration and constraint tests in `internal/catalog/schema_test.go`, then add `internal/catalog/migrations/` for the Phase 1 tables in data-model.md: `rating` 0 to 5; `flag` `none`, `pick`, `reject`; `color_label` `none`, `red`, `yellow`, `green`, `blue`, `purple`; `content_hash` unique and null until computed; `(root_id, rel_path)` unique; `computers` with the server as the first row; root names unique across computers; `applied_changes` (FR-001)
-- [ ] T014 [P] Create `tests/testdb/testdb.go`, which starts a temporary PostgreSQL 18 in scratch, and `tests/fixtures/`, which generates synthetic ARW-like files, large imports made from the public files with changed metadata and content, bursts and brackets with known exposure, shift and movement, and a 100,000-photo catalog (FR-077)
-- [ ] T015 [P] Define shared request, result, filter and error types in `api/` from `contracts/use-cases.md` and `contracts/filter.md`. Define defaults once in `api/defaults.go` from `contracts/defaults.md`, adding each phase's values with its features, tested in `api/defaults_test.go` (FR-059)
-- [ ] T016 [P] Define in `internal/host/host.go` what file work needs from the catalog, with a fake in `internal/host/hosttest/`, so scanning, rendering, exports and file operations can run on the server or a laptop. Add a check to `tests/boundaries_test.go` that this code does not import `internal/catalog` (FR-068)
-- [ ] T017 [P] [US1] Write tests in `internal/equipment/equipment_test.go` for matching, ambiguity, invalid files, last valid version and re-matching, including a synthetic camera and lens added only through files. Implement `internal/equipment/` and add the camera and lens profiles listed in research.md R14 in `equipment/` (FR-035, FR-036, SC-012, E04, E05)
-- [ ] T018 [P] [US1] Write tests in `internal/ingest/arw_test.go` for EXIF, embedded previews, missing previews, and corrupt and truncated files, then implement `internal/ingest/arw.go` and thumbnails in `internal/ingest/thumbnail.go` (FR-003, E03, E13)
-- [ ] T019 [P] [US1] Write tests in `internal/ingest/identity_test.go` for `quick_key` and `content_hash`: duplicates at two paths, the same file uploaded twice, two identical files arriving together, and moved files. Implement `internal/ingest/identity.go` (FR-006, E02)
-- [ ] T020 [P] [US1] Write tests in `internal/ingest/watch_test.go` for partial, paused and interrupted copies, files whose RAW data is missing or still empty at the end, missed events, rescans, unmounted roots and relinking, then implement `internal/ingest/watch.go` (S1.1, S1.2, FR-002, E01, E27)
-- [ ] T021 [P] [US1] Write tests in `internal/jobs/queue_test.go` for leases, retries up to 3 attempts, cancellation and restart, then implement `internal/jobs/queue.go` and use it for scans and hashing (FR-021)
-- [ ] T022 [P] [US3] Write tests in `internal/httpapi/security_test.go` for foreign, missing and allowed `Host` and `Origin` on API, event, upload, `/mcp` and static routes, then implement `internal/httpapi/security.go` and `internal/httpapi/server.go` (FR-015)
-- [ ] T023 [P] [US3] Write tests in `internal/httpapi/events_test.go` for delivery to two clients, reconnecting, and batches larger than one `NOTIFY` payload, then implement `internal/catalog/notify.go` and `internal/httpapi/events.go` (FR-013)
-- [ ] T024 [P] [US1] Write tests in `internal/app/upload_test.go` for streaming, cancelled, duplicate and disk-full uploads, then implement `internal/app/upload.go` and `internal/httpapi/upload.go` (S1.3, FR-002, E15)
-- [ ] T025 [US1] Implement folder, equipment, job and photo reads in `internal/app/` with routes in `internal/httpapi/`, tested in `internal/app/library_test.go`
-- [ ] T026 Add the original-checksum guard in `tests/originals/originals.go` and use it in every integration and E2E suite (FR-004, SC-007)
-- [ ] T027 Create the benchmark harness in `tests/bench/bench.go`, which records hardware, percentiles and pass or fail against a target, and the SC-001 benchmark in `tests/bench/ingest_test.go`. Connect both to `just bench` (SC-001)
-- [ ] T028 **Verifier**: Run the M1.1 checks and measure SC-001 with `just bench` (SC-001)
+- [X] T011 [P] Write tests in `internal/storage/storage_test.go` for root confinement, symlinks leaving a root, atomic writes and a full disk, then implement `internal/storage/` (E15, E18, FR-019)
+- [X] T012 [P] Write tests in `cmd/yeutad/config_test.go` for `contracts/configuration.md` (unknown keys, overlapping paths, exactly one upload target), then implement `cmd/yeutad/config.go`
+- [X] T013 [P] Write migration and constraint tests in `internal/catalog/schema_test.go`, then add `internal/catalog/migrations/` for the Phase 1 tables in data-model.md: `rating` 0 to 5; `flag` `none`, `pick`, `reject`; `color_label` `none`, `red`, `yellow`, `green`, `blue`, `purple`; `content_hash` unique and null until computed; `(root_id, rel_path)` unique; `computers` with the server as the first row; root names unique across computers; `applied_changes` (FR-001)
+- [X] T014 [P] Create `tests/testdb/testdb.go`, which starts a temporary PostgreSQL 18 in scratch, and `tests/fixtures/`, which generates synthetic ARW-like files, large imports made from the public files with changed metadata and content, bursts and brackets with known exposure, shift and movement, and a 100,000-photo catalog (FR-077)
+- [X] T015 [P] Define shared request, result, filter and error types in `api/` from `contracts/use-cases.md` and `contracts/filter.md`. Define defaults once in `api/defaults.go` from `contracts/defaults.md`, adding each phase's values with its features, tested in `api/defaults_test.go` (FR-059)
+- [X] T016 [P] Define in `internal/host/host.go` what file work needs from the catalog, with a fake in `internal/host/hosttest/`, so scanning, rendering, exports and file operations can run on the server or a laptop. Add a check to `tests/boundaries_test.go` that this code does not import `internal/catalog` (FR-068)
+- [X] T017 [P] [US1] Write tests in `internal/equipment/equipment_test.go` for matching, ambiguity, invalid files, last valid version and re-matching, including a synthetic camera and lens added only through files. Implement `internal/equipment/` and add the camera and lens profiles listed in research.md R14 in `equipment/` (FR-035, FR-036, SC-012, E04, E05)
+- [X] T018 [P] [US1] Write tests in `internal/ingest/arw_test.go` for EXIF, embedded previews, missing previews, and corrupt and truncated files, then implement `internal/ingest/arw.go` and thumbnails in `internal/ingest/thumbnail.go` (FR-003, E03, E13)
+- [X] T019 [P] [US1] Write tests in `internal/ingest/identity_test.go` for `quick_key` and `content_hash`: duplicates at two paths, the same file uploaded twice, two identical files arriving together, and moved files. Implement `internal/ingest/identity.go` (FR-006, E02)
+- [X] T020 [P] [US1] Write tests in `internal/ingest/watch_test.go` for partial, paused and interrupted copies, files whose RAW data is missing or still empty at the end, missed events, rescans, unmounted roots and relinking, then implement `internal/ingest/watch.go` (S1.1, S1.2, FR-002, E01, E27)
+- [X] T021 [P] [US1] Write tests in `internal/jobs/queue_test.go` for leases, retries up to 3 attempts, cancellation and restart, then implement `internal/jobs/queue.go` and use it for scans and hashing (FR-021)
+- [X] T022 [P] [US3] Write tests in `internal/httpapi/security_test.go` for foreign, missing and allowed `Host` and `Origin` on API, event, upload, `/mcp` and static routes, then implement `internal/httpapi/security.go` and `internal/httpapi/server.go` (FR-015)
+- [X] T023 [P] [US3] Write tests in `internal/httpapi/events_test.go` for delivery to two clients, reconnecting, and batches larger than one `NOTIFY` payload, then implement `internal/catalog/notify.go` and `internal/httpapi/events.go` (FR-013)
+- [X] T024 [P] [US1] Write tests in `internal/app/upload_test.go` for streaming, cancelled, duplicate and disk-full uploads, then implement `internal/app/upload.go` and `internal/httpapi/upload.go` (S1.3, FR-002, E15)
+- [X] T025 [US1] Implement folder, equipment, job and photo reads in `internal/app/` with routes in `internal/httpapi/`, tested in `internal/app/library_test.go`
+- [X] T026 Add the original-checksum guard in `tests/originals/originals.go` and use it in every integration and E2E suite (FR-004, SC-007)
+- [X] T027 Create the benchmark harness in `tests/bench/bench.go`, which records hardware, percentiles and pass or fail against a target, and the SC-001 benchmark in `tests/bench/ingest_test.go`. Connect both to `just bench` (SC-001)
+- [X] T028 **Verifier**: Run the M1.1 checks and measure SC-001 with `just bench` (SC-001)
 
 ## M1.2: Find and Organize (Stories 1, 6, 7)
 
@@ -101,15 +101,15 @@ Using the queue for scans and hashing (T021) is connected when T020 joins.
 | 2 | T032 → T033 → T034 → T035 → T036 |  |
 | 3 | T037 |  |
 
-- [ ] T029 [P] [US6] Write table tests in `internal/catalog/filter_test.go` for every field in `contracts/filter.md` alone and combined, ranges, text and filter values, then implement `internal/catalog/filter.go` (S6.1, S6.2, S6.3, FR-039, FR-040, FR-041, FR-042)
-- [ ] T030 [P] [US6] Write tests in `internal/catalog/sort_test.go` for each Phase 1 sort in both directions with ties, then implement `internal/catalog/sort.go` (FR-043)
-- [ ] T031 [P] [US7] Write tests in `internal/app/operations_test.go` for consecutive undo, redo, one operation spanning several requests, photos changed elsewhere, and the same `change_id` sent twice, also at the same time, then implement `internal/app/operations.go` (S7.8, FR-048)
-- [ ] T032 [US7] Write tests in `internal/app/target_test.go` for every rule in `contracts/targets.md`: a missing target, one folder beside a similarly named one, subfolders on and off, a narrowing filter, the direct and job responses, photos with copies in two folders, photos added after the request, the photo limit, and `dry_run` changing nothing. Implement `internal/app/target.go` (S4.9, S7.9, FR-061, FR-062)
-- [ ] T033 [US1] Write tests in `internal/app/photos_test.go` for rating, flag, label and tag updates, partial failures and the 1,000-photo limit, then implement `internal/app/photos.go` (S1.4, FR-005, E08, E17)
-- [ ] T034 [US6] Write tests in `internal/app/collections_test.go` for manual and smart collections that stay current, and for the affected count before renaming, merging or deleting a tag, then implement `internal/app/collections.go` and `internal/app/tags.go` (S6.5, FR-005)
-- [ ] T035 [US6] Add the routes for this milestone in `internal/httpapi/`, with conflict and validation tests in `internal/httpapi/organize_test.go`
-- [ ] T036 Write benchmarks in `tests/bench/catalog_test.go` for filter changes on 100,000 photos and for rating and tagging 1,000 photos (SC-002, SC-013)
-- [ ] T037 **Verifier**: Run the M1.2 checks and measure SC-002 and the server part of SC-013 with `just bench` (SC-002)
+- [X] T029 [P] [US6] Write table tests in `internal/catalog/filter_test.go` for every field in `contracts/filter.md` alone and combined, ranges, text and filter values, then implement `internal/catalog/filter.go` (S6.1, S6.2, S6.3, FR-039, FR-040, FR-041, FR-042)
+- [X] T030 [P] [US6] Write tests in `internal/catalog/sort_test.go` for each Phase 1 sort in both directions with ties, then implement `internal/catalog/sort.go` (FR-043)
+- [X] T031 [P] [US7] Write tests in `internal/app/operations_test.go` for consecutive undo, redo, one operation spanning several requests, photos changed elsewhere, and the same `change_id` sent twice, also at the same time, then implement `internal/app/operations.go` (S7.8, FR-048)
+- [X] T032 [US7] Write tests in `internal/app/target_test.go` for every rule in `contracts/targets.md`: a missing target, one folder beside a similarly named one, subfolders on and off, a narrowing filter, the direct and job responses, photos with copies in two folders, photos added after the request, the photo limit, and `dry_run` changing nothing. Implement `internal/app/target.go` (S4.9, S7.9, FR-061, FR-062)
+- [X] T033 [US1] Write tests in `internal/app/photos_test.go` for rating, flag, label and tag updates, partial failures and the 1,000-photo limit, then implement `internal/app/photos.go` (S1.4, FR-005, E08, E17)
+- [X] T034 [US6] Write tests in `internal/app/collections_test.go` for manual and smart collections that stay current, and for the affected count before renaming, merging or deleting a tag, then implement `internal/app/collections.go` and `internal/app/tags.go` (S6.5, FR-005)
+- [X] T035 [US6] Add the routes for this milestone in `internal/httpapi/`, with conflict and validation tests in `internal/httpapi/organize_test.go`
+- [X] T036 Write benchmarks in `tests/bench/catalog_test.go` for filter changes on 100,000 photos and for rating and tagging 1,000 photos (SC-002, SC-013)
+- [X] T037 **Verifier**: Run the M1.2 checks and measure SC-002 and the server part of SC-013 with `just bench` (SC-002)
 
 ## M1.3: Agent Access (Story 4)
 
@@ -126,11 +126,11 @@ Using the queue for scans and hashing (T021) is connected when T020 joins.
 
 T039 is written first in its failing state, and T040 makes it pass, so the step is committed once at the end.
 
-- [ ] T038 [US4] Write tests in `internal/mcpserver/server_test.go` with clients on `2026-07-28` and `2025-11-25`, then implement the stateless `/mcp` endpoint in `internal/mcpserver/server.go` (FR-016)
-- [ ] T039 [US4] Write `tests/parity/parity_test.go`: every use case in `internal/app` has a route, a tool and a test case that runs through both. It must fail for a deliberately unmapped use case (S4.8, FR-017, FR-018, FR-020, SC-016)
-- [ ] T040 [US4] Implement the Phase 1 tools from `contracts/use-cases.md` in `internal/mcpserver/`, with units, ranges and defaults in every schema, checked against `api/defaults.go`, and compare search results with HTTP in `tests/parity/search_test.go` (S4.1, FR-042, FR-059)
-- [ ] T041 [US4] Write tests in `internal/mcpserver/limits_test.go` for batch limits, per-photo results, paths outside the library, and processing one folder through each tool that takes a target while its siblings stay unchanged (S4.9, FR-061, FR-062, E17, E18)
-- [ ] T042 **Verifier**: Run the M1.3 checks
+- [X] T038 [US4] Write tests in `internal/mcpserver/server_test.go` with clients on `2026-07-28` and `2025-11-25`, then implement the stateless `/mcp` endpoint in `internal/mcpserver/server.go` (FR-016)
+- [X] T039 [US4] Write `tests/parity/parity_test.go`: every use case in `internal/app` has a route, a tool and a test case that runs through both. It must fail for a deliberately unmapped use case (S4.8, FR-017, FR-018, FR-020, SC-016)
+- [X] T040 [US4] Implement the Phase 1 tools from `contracts/use-cases.md` in `internal/mcpserver/`, with units, ranges and defaults in every schema, checked against `api/defaults.go`, and compare search results with HTTP in `tests/parity/search_test.go` (S4.1, FR-042, FR-059)
+- [X] T041 [US4] Write tests in `internal/mcpserver/limits_test.go` for batch limits, per-photo results, paths outside the library, and processing one folder through each tool that takes a target while its siblings stay unchanged (S4.9, FR-061, FR-062, E17, E18)
+- [X] T042 **Verifier**: Run the M1.3 checks
 
 ## M1.4: Library UI (Stories 1, 3, 6, 7)
 
@@ -150,20 +150,20 @@ T039 is written first in its failing state, and T040 makes it pass, so the step 
 | 6 | T054a |  |
 | 7 | T055 |  |
 
-- [ ] T043 [US3] Write tests in `client/client_test.go` for errors, event reconnecting and refetching, then implement `client/` (S3.1, S3.4)
-- [ ] T044 [US1] Create the client shell in `cmd/yeuta/main.go` and `ui/app.go`, and serve the web build from `internal/httpapi/static.go` (FR-012)
-- [ ] T045 [P] [US1] Write `ui.Tester` tests in `ui/library/grid_test.go`, then implement the virtualized grid and thumbnail cache in `ui/library/grid.go` (S1.1, FR-003)
-- [ ] T046 [P] [US7] Write tests in `ui/library/selection_test.go` for click, toggle, range, Shift with arrows, box, select all, invert, clear, off-screen photos, the active photo, and photos leaving the filter, then implement `ui/library/selection.go` using the S1 result (S7.1, S7.2, FR-044, E06)
-- [ ] T047 [P] [US1] Write tests in `ui/library/culling_test.go` for keyboard rating, flags and labels, immediate display, rollback on failure, and the grid not jumping after an edit, then implement `ui/library/culling.go` (S1.4, FR-005, E07)
-- [ ] T048 [P] [US6] Write tests in `ui/library/filterbar_test.go` for combining, turning off and on, clearing, counts and saving as a smart collection, then implement `ui/library/filterbar.go` (S6.1, S6.3, S6.4, S6.5)
-- [ ] T049 [P] [US7] Write tests in `ui/library/batch_test.go` for batch actions, folder actions with and without subfolders, the affected count, failures listed, undo and redo, then implement `ui/library/batch.go` and `ui/library/sidebar.go` (S7.3, S7.8, S7.9, FR-045, FR-062, E08)
-- [ ] T050 [P] [US7] Write tests in `ui/library/upload_test.go` for drops on the grid and on a manual collection, then implement `ui/library/upload.go`, the desktop path in `cmd/yeuta/drop_desktop.go` and the web listener in `cmd/yeuta/drop_js.go` (S7.7, FR-046)
-- [ ] T051 [P] [US1] Implement views for folders, equipment errors, missing calibration, choosing or clearing a lens profile override, jobs and photo details in `ui/library/details.go`, tested in `ui/library/details_test.go` (FR-036, FR-037)
-- [ ] T052 Write benchmarks in `tests/bench/library_test.go` for a change reaching other clients, batch actions from the UI, and selecting all of 100,000 photos (SC-005, SC-013, SC-015)
-- [ ] T053 [US1] Write the Phase 1 E2E journey in `tests/e2e/library_test.go`: desktop build, web and MCP client, including a server restart and a 5 GB web drop (S1.1, S1.3, S3.1, S7.7, FR-012)
-- [ ] T054 **Verifier**: Run the Phase 1 E2E journey through `agent-job`, the quickstart scenarios, and measure SC-005, SC-013 and SC-015 (SC-005, SC-013, SC-015, SC-007, SC-016)
-- [ ] T054a Create `Dockerfile` and `.dockerignore` at the repository root to build the `yeutad` service (including the `js/wasm` web build) from the local repository with `CGO_ENABLED=0`, and verify the image builds and starts `yeutad`
-- [ ] T055 **Reviewer**: Review the complete Phase 1 diff
+- [X] T043 [US3] Write tests in `client/client_test.go` for errors, event reconnecting and refetching, then implement `client/` (S3.1, S3.4)
+- [X] T044 [US1] Create the client shell in `cmd/yeuta/main.go` and `ui/app.go`, and serve the web build from `internal/httpapi/static.go` (FR-012)
+- [X] T045 [P] [US1] Write `ui.Tester` tests in `ui/library/grid_test.go`, then implement the virtualized grid and thumbnail cache in `ui/library/grid.go` (S1.1, FR-003)
+- [X] T046 [P] [US7] Write tests in `ui/library/selection_test.go` for click, toggle, range, Shift with arrows, box, select all, invert, clear, off-screen photos, the active photo, and photos leaving the filter, then implement `ui/library/selection.go` using the S1 result (S7.1, S7.2, FR-044, E06)
+- [X] T047 [P] [US1] Write tests in `ui/library/culling_test.go` for keyboard rating, flags and labels, immediate display, rollback on failure, and the grid not jumping after an edit, then implement `ui/library/culling.go` (S1.4, FR-005, E07)
+- [X] T048 [P] [US6] Write tests in `ui/library/filterbar_test.go` for combining, turning off and on, clearing, counts and saving as a smart collection, then implement `ui/library/filterbar.go` (S6.1, S6.3, S6.4, S6.5)
+- [X] T049 [P] [US7] Write tests in `ui/library/batch_test.go` for batch actions, folder actions with and without subfolders, the affected count, failures listed, undo and redo, then implement `ui/library/batch.go` and `ui/library/sidebar.go` (S7.3, S7.8, S7.9, FR-045, FR-062, E08)
+- [X] T050 [P] [US7] Write tests in `ui/library/upload_test.go` for drops on the grid and on a manual collection, then implement `ui/library/upload.go`, the desktop path in `cmd/yeuta/drop_desktop.go` and the web listener in `cmd/yeuta/drop_js.go` (S7.7, FR-046)
+- [X] T051 [P] [US1] Implement views for folders, equipment errors, missing calibration, choosing or clearing a lens profile override, jobs and photo details in `ui/library/details.go`, tested in `ui/library/details_test.go` (FR-036, FR-037)
+- [X] T052 Write benchmarks in `tests/bench/library_test.go` for a change reaching other clients, batch actions from the UI, and selecting all of 100,000 photos (SC-005, SC-013, SC-015)
+- [X] T053 [US1] Write the Phase 1 E2E journey in `tests/e2e/library_test.go`: desktop build, web and MCP client, including a server restart and a 5 GB web drop (S1.1, S1.3, S3.1, S7.7, FR-012)
+- [X] T054 **Verifier**: Run the Phase 1 E2E journey through `agent-job`, the quickstart scenarios, and measure SC-005, SC-013 and SC-015 (SC-005, SC-013, SC-015, SC-007, SC-016)
+- [X] T054a Create `Dockerfile` and `.dockerignore` at the repository root to build the `yeutad` service (including the `js/wasm` web build) from the local repository with `CGO_ENABLED=0`, and verify the image builds and starts `yeutad`
+- [X] T055 **Reviewer**: Review the complete Phase 1 diff
 
 ## M2.1: Decode and Render (Stories 2, 3)
 
