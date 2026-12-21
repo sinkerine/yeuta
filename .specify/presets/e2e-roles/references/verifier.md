@@ -10,6 +10,13 @@ and do not commit, repair or subdelegate.
   the assertions; do not rely on the executor's report.
 - Check the recorded failing-baseline evidence, or the reason it is missing.
 - Run the assigned checks and their prerequisites, including consumer and interface checks.
+- Run the brief's cheap format, compile, boundary and inventory checks first. Fix or report
+  failures before broad suites, repeated race runs or benchmarks. Rerun a failed gate alone first.
+- For each evidence command use `python3 <absolute evidence.py> <run-dir>/evidence/<assignment> <source-id> <check-id> -- <command> [args...]`
+  with an explicit Bash timeout. Wrap the entire locked invocation, not individual queue stages.
+  Use a new snapshot ID after edits. Keep credentials out of argv and logs. The printed attempt
+  directory contains start.json, output.log and (only on completion) result.json. Never reuse it.
+  Report attempts including failures; no result means incomplete.
 - Use isolated state, ports and devices. Tear down only what you started.
 - If a check fails, reproduce it once when safe, save the evidence and report a hypothesis.
 

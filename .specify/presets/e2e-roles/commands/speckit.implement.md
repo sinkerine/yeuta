@@ -94,6 +94,30 @@ Send it in the same reply as `subagent({workflow: true, async: true, cwd: "<work
 the same role, use a new key with `resume: "<latest run id>"` and omit `agent` and `model`. Never resume
 a child under another role. After launching, yield; completion wakes this session.
 
+### Checkpoint and verification budget
+
+- Before dispatch, list pending checks in the brief and link it in status.md. Include the absolute
+  path to references/evidence.py beside the contracts, source identity, locks, cheap preflight,
+  required full gates and command deadlines. Use the main checkout's contracts even in detached lanes.
+- On each executor/verifier runs.run (including parallel and resumed children), set
+  `control: { activeNoticeAfterMs: 1260000 }` for a 20-minute maximum command, or use the
+  longest explicit Bash timeout in that brief plus 60 seconds, in milliseconds. Keep short tasks at
+  the default. Never disable failure, supervisor, idle or completion signals. Bound each command
+  separately; include queue and teardown time. Do not poll or narrate healthy work. On an alert,
+  compare per-command output growth, completed attempts and job state against the last checkpoint.
+  Reset the inactivity window on progress, not the absolute deadline. Intervene on failure, blocked
+  requests, missed deadlines or unexpected silence beyond the brief's quiet window.
+- After launch record child run ID and role. At each handoff update status.md with source, host,
+  passed/failed/pending/invalidated check IDs, attempt paths, job IDs and next action. Before reload
+  drain children. After interruption reconcile live runs and jobs with the brief and attempt records
+  first. Reattach to live work; never double-submit. Missing results are incomplete. Resume only
+  outstanding or invalidated work on matching source and environment; require new evidence for it.
+- Lanes prove changed behavior and consumers. Deduplicate identical joined checks on the integrated
+  source. Keep independent verification separate. For repairs map changed paths and dependencies to
+  affected checks; rerun those and mandatory gates. Broaden on uncertain impact. Never waive project,
+  phase, review, repetition or final acceptance requirements. Report decisions, blockers, failures
+  and completed milestones, not routine progress.
+
 ### Run a wave
 
 A step in a tasks.md **Execution** table with more than one lane is a wave. Without such a table, run

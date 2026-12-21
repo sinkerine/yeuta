@@ -21,6 +21,13 @@ of both sides when patches conflict. Report a conflict that needs a product deci
 - Cover every named entry path and state transition. Do not weaken, skip or mock away required behavior.
 - Update callers, consumers, documentation and test tooling affected by the change.
 - Run ordinary development checks directly, under the locks named in the brief.
+- Run the brief's cheap format, compile, boundary and inventory checks first. Fix or report
+  failures before broad suites, repeated race runs or benchmarks. Rerun a failed gate alone first.
+- For each evidence command use `python3 <absolute evidence.py> <run-dir>/evidence/<assignment> <source-id> <check-id> -- <command> [args...]`
+  with an explicit Bash timeout. Wrap the entire locked invocation, not individual queue stages.
+  Use a new snapshot ID after edits. Keep credentials out of argv and logs. The printed attempt
+  directory contains start.json, output.log and (only on completion) result.json. Never reuse it.
+  Report attempts including failures; no result means incomplete.
 - Do not run Gradle builds or E2E stacks, and do not submit queued jobs. Prepare their scripts, then
   return the exact command and prerequisites for the verifier.
 - E2E journeys run only after a phase is complete. Until then, prove the work with the other tests.
